@@ -1,0 +1,125 @@
+(function(){
+'use strict';
+const linkKey='sideout.live-links.v1';
+const matches=new Map(),busy=new Set(),blocked=new Set(),messages=new Map();
+function read(k){return JSON.parse(localStorage.getItem(k)||'{}');}
+function settings(){return {host:window.SideoutAccount?.host()||''};}
+function canPublish(){
+    if(!settings().host){notice('Online sharing is unavailable. You can keep scoring on this phone.');return false;}
+    if(!window.SideoutAccount?.session()?.token){window.SideoutAccount?.open();return false;}
+    return true;
+}
+const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rand=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(16).padStart(2,'0')).join('');
+function button(t,a){return `<button type="button" data-live-action="${a}">${t}</button>`;}
+function inner(id){
+    const link=read(linkKey)[id];
+    if(!link){
+        if(!settings().host)return '<p>Online sharing is unavailable. Your match is saved on this phone.</p>';
+        return '<p>Publish team scores, the tournament name and any attached video link.</p>'+button(window.SideoutAccount?.session()?.token?'Publish live score':'Sign in to publish','start');
+    }
+    const label=messages.get(id)||(link.closing?'Removing the link when connected.':link.ack?'Score shared.':'Waiting to publish.');
+    return `<p role="status">${escape(label)}</p>${!link.closing&&link.ack?`<label>Spectator link<input readonly value="${escape(link.host+'/m/'+link.id)}" onclick="this.select()"></label>${button('Share link','share')}`:''} <div class="row">${link.ack&&!link.closing?'<button type="button" data-checkins="'+escape(id)+'">Confirm players</button>':''}${button('Retry now','retry')}${blocked.has(id)?button('Sign in','signin'):''}${!link.closing?button('Stop sharing','stop'):''}</div>`;
+}
+function controls(m){matches.set(m.id,m);return `<details data-live="${escape(m.id)}"><summary>Share score online</summary><div data-live-body>${inner(m.id)}</div></details>`;}
+function refresh(id){
+    const el=document.querySelector(`[data-live="${id}"] [data-live-body]`);if(el)el.innerHTML=inner(id);
+}
+function snapshot(m){
+    const r=replay(m);
+    const t=m.tournamentId && JSON.parse(localStorage.getItem('sideout.tournaments.v1')||'[]').find(t=>t.id===m.tournamentId);
+    return {tournament:t?{id:t.id,name:t.name}:null,video:m.video||'',rev:m.rev,teams:m.teams.map(t=>t.name),points:r.points,wins:r.wins,final:r.finished,set:r.sets.length+(r.finished?0:1)};
+}
+function saveLink(id,value){
+    const all=read(linkKey);
+    if(value)all[id]=value;else delete all[id];
+    localStorage.setItem(linkKey,JSON.stringify(all));
+}
+async function update(m){
+    matches.set(m.id,m);
+    const id=m.id,link=read(linkKey)[id];
+    if(!link || busy.has(id)||blocked.has(id)||(!link.closing&&link.ack>=m.rev))return;
+    busy.add(id);
+    const rev=m.rev, config=settings(), abort=new AbortController();
+    const timeout=setTimeout(()=>abort.abort(),12000);
+    let done=false;
+    try{
+        const headers={Authorization:'Bearer '+link.token};
+        const session=window.SideoutAccount?.session();
+        if(link.host===config.host&&session?.token)headers['X-Player-Session']=session.token;
+        if(!link.closing)headers['Content-Type']='application/json';
+        const res=await fetch(link.host+'/api/m/'+link.id,{method:link.closing?'DELETE':'PUT',headers,credentials:'omit',redirect:'error',signal:abort.signal,body:link.closing?undefined:JSON.stringify(snapshot(m))});
+        const current=read(linkKey)[id];if(current?.id!==link.id)return;
+        if(res.ok||res.status===410){
+            if(link.closing || res.status===410){saveLink(id,null);messages.delete(id);}
+            else{current.ack=rev;saveLink(id,current);messages.set(id,current.closing?'Stopping sharing…':'Score shared.');}
+            done=true;
+        }else if([400,401,403,404,409,413].includes(res.status)){
+            blocked.add(id);
+            messages.set(id,[401,403].includes(res.status)?'Sign in and retry sharing.':res.status===409?'A newer score is already published. Stop sharing to start a new link.':'Sharing is unavailable for this link.');
+        }else messages.set(id,'Service temporarily unavailable. Will retry.');
+    }catch{messages.set(id,link.closing?'Offline. Removal will retry when connected.':'Waiting for the service. Your score stays saved on this phone.');}
+    finally{
+        clearTimeout(timeout);busy.delete(id);refresh(id);
+        if(done&&read(linkKey)[id])update(matches.get(id));
+    }
+}
+const toursKey='sideout.live-tournaments.v1';
+function tournamentControls(tid){
+    const enabled=!!read(toursKey)[tid];
+    return '<details><summary>Tournament live scores</summary><p>Publish team scores for every fixture started in this tournament. Followers can see each match as it starts.</p><button type="button" data-publish-tour="'+escape(tid)+'">'+(enabled?'Stop tournament sharing':'Share tournament scores')+'</button></details>';
+}
+function newFixture(m){
+    const host=read(toursKey)[m.tournamentId];
+    if(!host||read(linkKey)[m.id])return;
+    saveLink(m.id,{host,id:rand(16),token:rand(32),ack:0,closing:false});
+    update(m);
+}
+document.addEventListener('click',e=>{
+    const b=e.target.closest('[data-publish-tour]');if(!b)return;
+    const tid=b.dataset.publishTour, map=read(toursKey);
+    try{
+        if(map[tid]){
+            if(!confirm('Remove the published links for this tournament and stop sharing new fixtures?'))return;
+            delete map[tid];localStorage.setItem(toursKey,JSON.stringify(map));
+            for(const m of games.filter(m=>m.tournamentId===tid)){
+                const link=read(linkKey)[m.id];if(link){link.closing=true;saveLink(m.id,link);blocked.delete(m.id);update(m);}
+            }
+        }else{
+            if(!canPublish())return;const cfg=settings();
+            map[tid]=cfg.host;localStorage.setItem(toursKey,JSON.stringify(map));
+            games.filter(m=>m.tournamentId===tid).forEach(newFixture);
+        }
+        SideoutTournament.open(tid);
+    }catch(err){notice(err.message);}
+});
+function resume(games){games.forEach(m=>{matches.set(m.id,m);if(read(linkKey)[m.id])update(m);});}
+document.addEventListener('click',async e=>{
+    const b=e.target.closest('[data-live-action]');if(!b)return;
+    const el=b.closest('[data-live]'),id=el.dataset.live,m=matches.get(id);
+    if(!m)return;
+    const action=b.dataset.liveAction;
+    try{
+        const link=read(linkKey)[id];
+        if(action==='start'){
+            if(link)return;
+            if(!canPublish())return;
+            const {host}=settings();
+            saveLink(id,{host,id:rand(16),token:rand(32),ack:0,closing:false});
+        }else if(!link)return;
+        else if(action==='share'){
+            const url=link.host+'/m/'+link.id;
+            if(window.SideoutDevice?.share)window.SideoutDevice.share(url);
+            else if(navigator.share)await navigator.share({title:'Sideout match score',url});
+            else{const input=el.querySelector('input[readonly]');input.select();notice('Copy the selected link to share it.');}
+            return;
+        }else if(action==='stop'){
+            if(!confirm('Remove this spectator link? It will stop working once the service confirms removal.'))return;
+            link.closing=true;saveLink(id,link);
+        }else if(action==='signin'){window.SideoutAccount?.open();return;}
+        blocked.delete(id);messages.delete(id);refresh(id);update(m);
+    }catch(err){if(err.name!=='AbortError')notice(err.message);}
+});
+setInterval(()=>{if(document.visibilityState==='visible')Object.keys(read(linkKey)).forEach(id=>{if(matches.has(id))update(matches.get(id));});},30000);
+window.SideoutLive={controls,update,resume,settings,newFixture,tournamentControls};
+})();

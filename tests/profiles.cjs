@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const {buildDirectory,personalTotals}=require('../public/profiles.js');
+const {replay}=require('../public/rules.js');
+const game=(id,team,context={})=>({id,teams:[{name:team,players:['Sky','Jay','Jay']},{name:'Visitors',players:['Lin']}],rules:{first:0,best:1,target:2,decider:2,rotate:true},events:[{kind:'point',winner:0,type:'Attack',player:0},{kind:'point',winner:0,type:'Ace',player:0}],...context});
+const games=[game('friendly','Home'),game('cup','Wolves',{tournamentId:'cup'})],all=buildDirectory(games,{},'all',replay);
+const sky=[...all.values()].filter(p=>p.name==='Sky');
+assert.equal(sky.length,2);
+assert.equal([...all.values()].filter(p=>p.name==='Jay').length,4);
+const meta={[sky[1].id]:{linkedTo:sky[0].id}};
+const player=buildDirectory(games,meta,'all',replay).get(sky[0].id);
+assert.equal(player.totals.matches,2);assert.equal(player.totals.points,4);assert.equal(player.totals.sets,2);
+assert.equal(player.teams.size,2);
+const filtered=buildDirectory(games,meta,'tournament',replay).get(sky[0].id);
+assert.equal(filtered.totals.matches,1);assert.equal(filtered.history[0].id,'cup');
+console.log('PASS directory, separate names, linked team history, filtering and stats');
+games[1].teams[0].playerIds=['local:abc',null,null];
+assert.deepEqual(personalTotals(games,'local:abc',replay),{matches:1,points:2,sets:1,aces:1,blocks:0});
+assert.equal(personalTotals(games,'other',replay).matches,0);

@@ -18,8 +18,15 @@
   pending = null; draft = {}; ++generation;
   if (next) next(); else window.sideoutHome();
  }
+ async function stretch(password, phone) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({name:'PBKDF2', hash:'SHA-256', salt:enc.encode('sideout:'+phone), iterations:600000}, key, 256);
+  return Array.from(new Uint8Array(bits), b => b.toString(16).padStart(2,'0')).join('');
+ }
  async function request(action, body, bearer) {
   if (!host()) throw Error('Online accounts are unavailable here. You can still create a profile on this device.');
+  if (body.password && crypto.subtle) body = {...body, password: await stretch(body.password, body.phone)};
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {

@@ -1,60 +1,82 @@
+// Enables accounts, rooms and live scores when served by the club server or used in the APK.
+window.SideoutService={base:()=>location.hostname==='appassets.androidplatform.net'?'http://192.168.1.77:8791':(location.port==='8791'||location.hostname.endsWith('.workers.dev'))?location.origin:''};
+savedTeams=()=>SideoutTeams.saved(); // match setup and tournaments also see "My teams"
+
 const tabs=document.querySelector('#tabs'),avatar=document.querySelector('#avatar');
-const tabItems=[['home','Home','⌂'],['matches','Matches','▤'],['players','Players','♧'],['me','Me','●']];
-tabs.innerHTML=tabItems.map(([key,label,mark])=>`<button data-tab="${key}"><span aria-hidden="true">${mark}</span>${label}</button>`).join('');
+tabs.innerHTML=[['home','Home','⌂'],['matches','Matches','▤'],['start','Start','＋'],['tours','Tournaments','♕'],['teams','Teams','♧']]
+ .map(([k,l,i])=>`<button data-tab="${k}"><span aria-hidden="true">${i}</span>${l}</button>`).join('');
+let filter='live';
+
 function setNav(){
- const person=SideoutAccount.card(),hide=view||page==='welcome';tabs.hidden=!!hide;avatar.hidden=!!hide;
- avatar.textContent=(person?.name||'P').slice(0,1).toUpperCase();
- const section=page==='home'?'home':page==='me'||page==='profiles'?'me':page==='social'?(document.querySelector('[data-social=players][aria-pressed=true]')?'players':window.sideoutSocialTab||'matches'):'matches';
- tabs.querySelectorAll('button').forEach(b=>{if(b.dataset.tab===section)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+ const hide=!!view||page==='welcome';tabs.hidden=avatar.hidden=hide;
+ avatar.textContent=(SideoutAccount.card()?.name||'P')[0].toUpperCase();
+ const now={home:'home',matches:'matches',setup:'start',game:'matches',tournament:'tours',room:'tours',teams:'teams'}[page];
+ tabs.querySelectorAll('button').forEach(b=>b.dataset.tab===now?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
 }
-new MutationObserver(setNav).observe(root,{childList:true});avatar.addEventListener('click',()=>SideoutAccount.me());
-function matchRow(m){
- const r=replay(m),winner=r.winner,score=r.finished?(winner==null?'Abandoned':m.teams[winner].name+' won'):`${r.points.join(' – ')} · Set ${r.sets.length+1}`;
- return `<button class="match-row" data-act="open:${esc(m.id)}"><span class="match-indicator ${r.finished?'final':''}">${r.finished?'Final':'In play'}</span><span><b>${m.teams.map(t=>esc(t.name)).join(' vs ')}</b><small>${esc(score)}</small></span><i>›</i></button>`;
+new MutationObserver(setNav).observe(root,{childList:true});
+avatar.addEventListener('click',()=>SideoutAccount.me());
+
+function card(m){
+ const r=replay(m),set=r.sets.length+1;
+ const tour=JSON.parse(localStorage.getItem('sideout.tournaments.v1')||'[]').find(t=>t.id===m.tournamentId);
+ const rows=m.teams.map((t,i)=>`<span class="mc-team ${r.finished&&r.winner===i?'won':''}"><b>${esc(t.name)}</b><em>${r.sets.map(s=>s[i]).join('  ')}${r.finished?'':'  '+r.points[i]}</em><strong>${r.wins[i]}</strong></span>`).join('');
+ const result=!r.finished?`Set ${set} in progress. Tap to score`:r.winner==null?'Match abandoned':esc(m.teams[r.winner].name)+' won';
+ return `<button class="mc" data-act="open:${esc(m.id)}"><span class="mc-head">${esc(tour?.name||'Friendly match')}<i class="${r.finished?'':'on'}">${r.finished?'Result':'Live'}</i></span>${rows}<span class="mc-foot">${result}</span></button>`;
 }
+const list=(items,empty)=>items.length?items.map(card).join(''):`<p class="empty">${empty}</p>`;
+
 function goHome(){
- page='home';const p=SideoutAccount.card();if(!p){SideoutAccount.identity();return;}
- const live=games.find(g=>!replay(g).finished);
- root.innerHTML=`<div class="home-intro"><div><span class="kicker">MY VOLLEYBALL</span><h1>Hi, ${esc(p.name.split(/\s+/)[0])}</h1></div></div>
- <section class="court-card"><div class="court-lines" aria-hidden="true"></div><div class="court-copy"><span class="kicker">MATCH DAY</span><h2>${live?'Back on court':'Ready to play?'}</h2>${live?`<p>${live.teams.map(t=>esc(t.name)).join(' vs ')}</p><button class="primary" data-act="open:${esc(live.id)}">Resume scoring →</button>`:'<button class="primary" data-ui="score">Start a match →</button>'}</div></section>
- <div class="home-actions">${live?'<button data-ui="score">＋ New match</button>':''}<button data-ui="tournaments">Tournaments <span>↗</span></button><button data-ui="discover">Find a match <span>↗</span></button></div>
- <section class="home-section"><div class="section-title"><h2>Following</h2><button class="text-link" data-ui="feed">View feed →</button></div><div id="home-feed"></div></section>
- <section class="home-section"><div class="section-title"><h2>Your matches</h2>${games.length?'<button class="text-link" data-tab="matches">See all →</button>':''}</div>${games.length?games.slice(0,3).map(matchRow).join(''):'<p class="empty">Your scorecards will appear here after your first match.</p>'}</section>`;
- scrollTo(0,0);refreshHome();
+ page='home';if(!SideoutAccount.card()){SideoutAccount.identity();return;}
+ const live=games.filter(g=>!replay(g).finished);
+ const tile=(ui,icon,label)=>`<button data-ui="${ui}"><span aria-hidden="true">${icon}</span>${label}</button>`;
+ root.innerHTML=`<div class="quick">${tile('score','🏐','Start match')}${tile('tournaments','🏆','Tournament')}${tile('register','📝','Register players')}${tile('directory','📊','Player stats')}</div>
+ <h2>${live.length?'Live now':'Recent matches'}</h2>${list((live.length?live:games).slice(0,4),'No matches yet. Add your teams, then tap Start.')}
+ <button class="wide" data-ui="discover">Watch and follow other matches</button>`;
+ scrollTo(0,0);
 }
-async function refreshHome(){
- const box=document.querySelector('#home-feed');if(page!=='home'||!box)return;
- const s=SideoutAccount.session();
- if(!s){box.innerHTML='<p class="empty">Sign in to follow players and see their matches here. <button class="text-link" data-ui="connect">Sign in</button></p>';return;}
- try{
- const res=await fetch(SideoutAccount.host()+'/api/social/board?mode=feed',{headers:{Authorization:'Bearer '+s.token},cache:'no-store'});
- if(!res.ok)throw Error();const data=await res.json();if(box!==document.querySelector('#home-feed'))return;
- box.innerHTML=data.matches.length?data.matches.slice(0,3).map(m=>`<button class="match-row" data-live-id="${esc(m.id)}"><span class="match-indicator">${m.final?'Final':'Live'}</span><span><b>${m.teams.map(esc).join(' vs ')}</b><small>${m.points.join(' – ')} · Set ${m.set}</small></span><i>›</i></button>`).join(''):'<p class="empty">Follow teammates to see when they play. <button class="text-link" data-tab="players">Find players →</button></p>';
- }catch{box.innerHTML='<p class="empty">Feed unavailable. Your saved matches are ready to score.</p>';}
-}
+
 function matches(){
- page='matches';root.innerHTML=`<div class="page-head"><span class="kicker">MATCH CENTRE</span><h1>Matches</h1></div><div class="home-actions"><button class="primary" data-ui="score">＋ Start a match</button><button data-ui="tournaments">Tournaments</button></div><div class="section-title"><h2>On this device</h2><button data-ui="discover" class="text-link">Discover live →</button></div>${games.length?games.map(matchRow).join(''):'<p class="empty">Start a match to build your scorebook.</p>'}`;scrollTo(0,0);
+ page='matches';
+ const shown=games.filter(g=>replay(g).finished===(filter==='done'));
+ root.innerHTML=`<h1>Matches</h1><div class="seg">${[['live','Live'],['done','Completed']].map(([k,l])=>`<button data-filter="${k}" aria-pressed="${filter===k}">${l}</button>`).join('')}</div>${list(shown,filter==='live'?'No match in progress.':'Finished matches appear here.')}`;
+ scrollTo(0,0);
 }
+
+window.SideoutStartWithTeam=team=>{
+ page='setup';setup();
+ const f=document.querySelector('#setup');
+ f.elements.team0.value=team.name;
+ team.players.forEach((p,i)=>f.elements['player0_'+i].value=p);
+ SideoutRoster.fillAssociations(f,0,team);
+ if(team.players.length>6)f.querySelector('[data-bench="0"]').open=true;
+ scrollTo(0,0);
+};
 window.sideoutHome=goHome;
 function sideoutBack(){if(view||page==='home'||page==='welcome')return false;goHome();return true;}
+
 document.addEventListener('click',e=>{
- const t=e.target.closest('[data-tab]')?.dataset.tab,a=e.target.closest('[data-ui]')?.dataset.ui,mid=e.target.closest('[data-live-id]')?.dataset.liveId;
+ const t=e.target.closest('[data-tab]')?.dataset.tab,a=e.target.closest('[data-ui]')?.dataset.ui;
+ const f=e.target.closest('[data-filter]')?.dataset.filter;
+ if(f){filter=f;matches();}
  if(t==='home')goHome();
  if(t==='matches')matches();
- if(t==='players'){window.sideoutSocialTab='players';SideoutSocial.open('','','players');}
- if(t==='me')SideoutAccount.me();
- if(a==='score'){page='setup';setup();scrollTo(0,0);}
- if(a==='tournaments')SideoutTournament.open();
+ if(t==='teams')SideoutTeams.open();
+ if(t==='start'||a==='score'){page='setup';setup();scrollTo(0,0);}
+ if(t==='tours'||a==='tournaments')SideoutTournament.open();
+ if(a==='register')SideoutRoom.open();
  if(a==='directory')SideoutProfiles.open();
- if(mid||a==='feed'||a==='discover'){window.sideoutSocialTab='matches';SideoutSocial.open(mid||'','',a==='feed'?'feed':'discover');}
+ if(a==='discover')SideoutSocial.open('','','discover');
  if(a==='export'){
- const data=JSON.stringify(games.map(m=>({teams:m.teams,rules:m.rules,events:m.events,tournamentId:m.tournamentId||null,result:replay(m)})),null,2);
- if(window.SideoutDevice)SideoutDevice.saveResults(data);else{const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));link.download='sideout-results.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);}
+  const data=JSON.stringify(games.map(m=>({teams:m.teams,rules:m.rules,events:m.events,tournamentId:m.tournamentId||null,result:replay(m)})),null,2);
+  if(window.SideoutDevice)SideoutDevice.saveResults(data);
+  else{const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));l.download='sideout-results.json';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),1000);}
  }
 });
-setInterval(()=>{if(page==='home'&&!document.hidden)refreshHome();},15000);
-const linkParams=new URLSearchParams(location.search);
-if(!view&&/^[a-f0-9]{32}$/.test(linkParams.get('room')||''))SideoutRoom.open(linkParams.get('room'),new URLSearchParams(location.hash.slice(1)).get('owner')||'');
-else if(!view&&/^[a-f0-9]{32}$/.test(linkParams.get('match')||''))SideoutSocial.open(linkParams.get('match'));
-else if(!view)goHome();
+
+const params=new URLSearchParams(location.search),hex=/^[a-f0-9]{32}$/;
+if(!view){
+ if(hex.test(params.get('room')||''))SideoutRoom.open(params.get('room'));
+ else if(hex.test(params.get('match')||''))SideoutSocial.open(params.get('match'));
+ else goHome();
+}
 setNav();

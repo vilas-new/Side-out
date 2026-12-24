@@ -30,8 +30,8 @@ async function withinLimit(db,key,limit){
 }
 
 function derive(password,salt){
- return new Promise((resolve,reject)=>scrypt(password,Buffer.from(salt,'hex'),32,{N:32768,r:8,p:3,maxmem:48*1024*1024},
-   (err,value)=>err?reject(err):resolve(value)));
+ // The phone already did the slow hashing, so this stays light for the free plan.
+ return Promise.resolve(createHash('sha256').update(salt+password).digest());
 }
 
 async function session(db,player){

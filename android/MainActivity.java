@@ -89,7 +89,7 @@ public final class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 String path = uri.getPath();
                 if ("https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && path != null
-                    && path.matches("/(index\\.html|(app|rules|court|profiles|tournament|live|room|device|social|account)\\.js|style\\.css|icon-(192|512)\\.png|manifest\\.webmanifest)")) {
+                    && path.matches("/(index\\.html|(app|rules|court|profiles|tournament|live|room|device|social|account|teams)\\.js|style\\.css|icon-(192|512)\\.png|manifest\\.webmanifest)")) {
                     String mime = path.endsWith(".js") ? "application/javascript" : path.endsWith(".css") ? "text/css"
                         : path.endsWith(".png") ? "image/png" : path.endsWith(".html") ? "text/html" : "application/manifest+json";
                     try {

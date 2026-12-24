@@ -8,3 +8,33 @@
 .entry{max-width:440px;margin:12px auto 40px;padding:20px 24px 24px;background:#fff;border:1px solid #dfe5dc;border-radius:23px}.entry h1{margin:7px 0 14px;font-size:2.22rem}.entry p,.empty{color:#52695b}.entry label{font-size:.93rem;margin:14px 0}.entry .wide{margin-top:17px}.entry-step,.kicker{color:#48684c;font-size:.7rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase}.welcome-art{height:102px;position:relative;overflow:hidden;background:#174835;border-radius:12px;margin-bottom:20px}.welcome-art:after,.court-lines{content:"";position:absolute;inset:-30% -12% -60% auto;width:66%;border:2px solid #92bb91;background:linear-gradient(90deg,transparent 32%,#9cc699 32% 33%,transparent 33% 66%,#9cc699 66% 67%,transparent 67%);transform:rotate(-29deg);opacity:.7}.volley-ball{position:absolute;z-index:1;border-radius:50%;width:72px;height:72px;top:15px;left:24px;background:#d9f57c;overflow:hidden;box-shadow:inset -8px -8px 0 #bdd465;transform:rotate(-18deg)}.volley-ball:before,.volley-ball i,.volley-ball b{content:"";position:absolute;display:block;border:3px solid #245738;width:90px;height:80px;border-radius:50%;left:-47px;top:-25px}.volley-ball i{transform:rotate(60deg);left:29px;top:-42px}.volley-ball b{left:19px;top:24px}.phone-line{display:grid;grid-template-columns:82px minmax(0,1fr);gap:8px}.check{display:flex;align-items:center;gap:10px;line-height:1.4}.check input{width:18px;min-height:18px;flex-shrink:0}.text-link{background:transparent;border:0;color:#14613f;padding:5px 2px;font-size:.9rem;font-weight:700}.entry-links,.section-title,.home-intro,.player-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.entry>.text-link{width:100%;margin-top:7px}.form-error{color:#973526!important;background:#fff0e9;padding:10px;border-radius:8px}.home-intro,.page-head{margin:18px 0}.home-intro h1,.page-head h1{margin:4px 0}.court-card{overflow:hidden;isolation:isolate;position:relative;background:#144333;border-radius:19px;color:#fff;padding:24px}.court-copy{position:relative;z-index:1;max-width:75%}.court-copy .kicker{color:#cce0c6}.court-copy h2{font-size:clamp(1.85rem,6vw,2.6rem);margin:.25em 0}.court-copy p{font-size:.95rem}.court-lines{width:44%;right:-12%;inset-block:-35%;background-color:#286449}.court-lines:after{content:"";position:absolute;inset:49% 0 auto;border-top:3px solid #d7ebcc}.home-actions{display:flex;gap:10px;margin:13px 0 24px}.home-actions button{flex:1;text-align:left;border-radius:12px}.home-actions button span{float:right}.section-title{margin:16px 0 9px}.section-title h2{margin:0}.empty{padding:16px;background:#eef2e9;border-radius:12px;margin:0;font-size:.92rem}.match-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:6px 0;border-radius:13px}.match-row small{display:block;letter-spacing:0;color:#617166;font-weight:500;margin-top:3px;font-size:.84rem}.match-row i{margin-left:auto;color:#467451}.match-indicator{font-size:.7rem;padding:3px 7px;border-radius:5px;background:#dcf5b9;color:#204627;white-space:nowrap}.match-indicator.final{background:#e8ede9;color:#526452}.action-list{display:grid;gap:7px}.action-list button{text-align:left}.player-top{justify-content:flex-start;margin:14px 0 22px}.avatar-large{background:#c9ef9c;color:#254c31;width:62px;height:62px;flex-shrink:0;display:grid;place-items:center;border-radius:21px;font-size:2.2rem;font-weight:800}.stats-strip{display:flex;gap:8px;margin:12px 0}.stats-strip>div{flex:1;background:#ebf1e6;border-radius:12px;padding:10px}.stats-strip b,.stats-strip span{display:block}.stats-strip b{font-size:1.45rem}.stats-strip span{font-size:.81rem;color:#52695b}
 @media(max-width:540px){.entry{margin-top:4px;padding:17px}.home-actions{flex-wrap:wrap}.bar{min-height:52px}.welcome-art{height:86px}.volley-ball{width:62px;height:62px;top:12px}.court-card{padding:18px}.entry .entry-links button{font-size:.85rem}}
 .player-name{flex:1;min-width:0}.player-name b,.player-name small{display:block;overflow-wrap:anywhere}.player-name small{color:#5b7263;font-weight:500;letter-spacing:0}
+
+/* Sideout match-day theme: keep this at the end of style.css */
+:root{--ink:#14233b;--accent:#e85d24;--muted:#5d6b80;background:#eef1f5;color:var(--ink)}
+header{background:#102f57;color:#fff;border:0;position:sticky;top:0;z-index:9}
+.brand i{background:#ffc933;color:#102f57}
+.bar #avatar{background:#ffc933;color:#102f57}
+h1{font-size:1.7rem;letter-spacing:-.02em}h2{font-size:1.05rem;margin-top:18px}
+button.primary,.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover{background:#cf4c17}
+.hero,.board{background:#102f57;border-radius:10px}.hero:after{display:none}.eyebrow{color:#ffc933}
+.score b{color:#ffc933}
+.card,details{border-radius:10px;box-shadow:none;border-color:#dde3ec}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.quick button{display:grid;justify-items:center;gap:4px;padding:12px 2px;font-size:.74rem;line-height:1.2;border:1px solid #dde3ec}
+.quick span{font-size:1.6rem}
+.mc{display:block;width:100%;padding:0;margin:10px 0;text-align:left;overflow:hidden;border:1px solid #dde3ec;border-radius:10px}
+.mc-head,.mc-team,.mc-foot{display:flex;align-items:center;gap:10px;padding:6px 12px}
+.mc-head{font-size:.76rem;color:var(--muted);border-bottom:1px solid #eef1f5}
+.mc-head i{margin-left:auto;font-style:normal;padding:1px 8px;border-radius:4px;background:#e6eaf1}
+.mc-head i.on{background:#d92d20;color:#fff}
+.mc-team{font-weight:500;color:var(--muted)}.mc-team b{flex:1;font-size:1rem}
+.mc-team em{font-style:normal;font-size:.85rem;white-space:pre}.mc-team strong{font-size:1.4rem;min-width:1.2em;text-align:right}
+.mc-team.won,.mc-team.won b{color:var(--ink)}
+.mc-foot{font-size:.8rem;color:var(--accent);background:#fafbfd}
+.seg{display:flex;border-bottom:2px solid #dde3ec}
+.seg button{flex:1;border:0;background:none;border-radius:0;color:var(--muted)}
+.seg [aria-pressed=true]{color:var(--accent);box-shadow:0 2px 0 var(--accent)}
+#tabs:not([hidden]){border-radius:0}
+#tabs button[aria-current=page],#tabs button[aria-current=page] span{color:var(--accent);background:none}
+#tabs [data-tab=start] span{background:var(--accent);color:#fff;border-radius:50%;width:38px;height:38px;line-height:36px;font-size:1.5rem}

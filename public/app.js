@@ -41,10 +41,6 @@ function setup(previous){
  }
 }
 
-function competitionMenu(m){
- const label=m?.tournamentId?'Back to tournament':'Tournaments';
- return `<div class="row"><button type="button" data-tour-home="${esc(m?.tournamentId||'')}">${label}</button><button type="button" data-act="auctions">Auctions</button></div>`;
-}
 function library(){return games.length?`<details><summary>Saved matches (${games.length})</summary>${games.map(m=>btn(m.teams.map(t=>t.name).join(' vs '),'open:'+m.id)).join(' ')}</details>`:'';}
 function validVideo(s){try{const u=new URL(s);return u.protocol==='https:'&&['youtube.com','www.youtube.com','m.youtube.com','youtu.be'].includes(u.hostname)&&!u.username&&!u.password;}catch{return false;}}
 root.addEventListener('submit',e=>{

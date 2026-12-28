@@ -49,7 +49,9 @@ function validVideo(s){try{const u=new URL(s);return u.protocol==='https:'&&['yo
 root.addEventListener('submit',e=>{
  if(e.target.id!=='setup')return;
  e.preventDefault();const f=new FormData(e.target),get=k=>String(f.get(k)||'').trim();
- const teams=[0,1].map(i=>({name:get('team'+i),players:Array.from({length:12},(_,slot)=>get('player'+i+'_'+slot)).filter(Boolean)}));
+ const teams=[0,1].map(i=>SideoutRoster.collectRoster(e.target,i));
+ const me=window.SideoutRosterIdentity?.();
+ if(me&&!teams.some(t=>t.playerIds.includes(me.id)))for(const t of teams){const j=t.players.findIndex(p=>p.toLowerCase()===me.name.toLowerCase());if(j>=0){t.playerIds[j]=me.id;break;}}
  if(teams.some(t=>!t.name||!t.players.length||t.players.length>12)){notice('Enter a team name and 1–12 players per side.');return;}
  const video=get('video');if(video&&!validVideo(video)){notice('Enter an HTTPS YouTube link.');return;}
  const rules={best:+get('best'),target:+get('target'),decider:+get('decider'),rotate:get('rotate')==='yes',first:+get('first')};
@@ -80,18 +82,22 @@ function match(m,viewer=false){
  const players=pick===null?[]:(r.lineups?.[side]||m.teams[side].players.map((_,i)=>i));
  html+=`<section class="card"><div class="row"><h2>${pick===null?'Who won the rally?':type===null?'How did they score?':type==='Error'?'Who made the error?':'Who scored?'}</h2>${pick!==null?btn('Back','back'):''}</div><div class="actions">${pick===null?m.teams.map((t,i)=>btn(t.name,'pick:'+i,'primary')).join(''):type===null?['Attack','Block','Ace','Error'].filter(s=>s!=='Ace'||pick===r.serve).map(s=>btn(s==='Error'?'Opponent error':s,'type:'+s)).join(''):players.map(i=>btn(m.teams[side].players[i],'player:'+i,'primary')).join('')+(type==='Error'?btn('Unknown player','player:unknown'):'')}</div></section>`;
  }
+ if(!viewer&&r.finished)html+=`<div class="row">${btn('Share result','summary','primary')}${btn('Rematch','rematch')}</div>`;
  if(!viewer&&!r.finished)html+=window.SideoutCourt?.controls(m,r)||'';
  if(!viewer){html+=`<div class="row">${m.events.length&&!window.SideoutTournament?.isMatchLocked(m)?btn('Undo last action','undo'):''}${!r.finished?`<label>Server <select id="server">${(r.lineups?.[r.serve]||m.teams[r.serve].players.map((_,i)=>i)).map(i=>`<option value="${i}" ${i===r.order[r.serve]?'selected':''}>${esc(m.teams[r.serve].players[i])}</option>`).join('')}</select></label>`:''}</div>`;}
  html+=`<section class="card"><div class="row"><h2>Scorecard</h2><span class="tag">${m.rules.rotate?'Rotation on':'Fixed positions'}</span></div>${r.sets.map((pts,i)=>`<div class="log">Set ${i+1} · ${pts.join(' – ')}</div>`).join('')||'<p class="sub">Completed sets appear here.</p>'}<div class="scroll"><table><thead><tr><th>Player</th><th>Pts</th><th>Attack</th><th>Block</th><th>Ace</th><th>Error</th></tr></thead><tbody>${m.teams.map((t,i)=>`<tr><th colspan="6">${names[i]}</th></tr>`+t.players.map((p,j)=>{const s=r.stats[i][j];return `<tr><td>${esc(p)}</td><td><b>${s.Attack+s.Block+s.Ace}</b></td>${[s.Attack,s.Block,s.Ace,s.Error].map(v=>`<td>${v}</td>`).join('')}</tr>`;}).join('')).join('')}</tbody></table></div></section>`;
  html+=window.SideoutCourt?.report(m,r)||'';
  if(!viewer)html+=window.SideoutLive?.controls(m)||'';
  if(m.video&&validVideo(m.video))html+=`<a class="link" href="${esc(m.video)}" target="_blank" rel="noopener">Watch live on YouTube ↗</a>`;
- if(!viewer){html+=`<details><summary>${(onPhone||location.port!=='8787') ? 'Live video' : 'Share match &amp; live video'}</summary>${(onPhone||location.port!=='8787') ? '' : `<label>Spectator link<input readonly value="${esc(watchURL(m))}" onclick="this.select()"></label><span class="tag" id="sync"></span>` }<label>YouTube Live link<input type="url" id="video" value="${esc(m.video)}"></label>${btn('Save video link','video')}</details><div class="row">${r.finished?btn('Rematch with these teams','rematch','primary'):''}${btn('New match','new')}${btn('Delete match','remove','danger')}</div>${competitionMenu(m)}${library()}`;}
+ if(!viewer){html+=`<details><summary>${(onPhone||location.port!=='8787') ? 'Live video' : 'Share match &amp; live video'}</summary>${(onPhone||location.port!=='8787') ? '' : `<label>Spectator link<input readonly value="${esc(watchURL(m))}" onclick="this.select()"></label><span class="tag" id="sync"></span>` }<label>YouTube Live link<input type="url" id="video" value="${esc(m.video)}"></label>${btn('Save video link','video')}</details><div class="row">${btn('New match','new')}${btn('Delete match','remove','danger')}</div>${competitionMenu(m)}${library()}`;}
  root.innerHTML=html;if(!viewer)syncStatus();
 }
 function render(){pick=null;type=null;if(page==='setup')setup();else match(current());}
 function syncStatus(){const el=document.querySelector('#sync');if(el)el.textContent=published?'Score shared on this network.':'Saved on this phone. Waiting to share.';}
-function change(fn){const m=current();fn(m);m.rev++;published=false;persist();render();sync();}
+function change(fn){const m=current(),n=replay(m).sets.length,count=m.events.length;fn(m);m.rev++;published=false;persist();render();sync();
+ const r=replay(m),p=r.sets[r.sets.length-1];
+ if(r.sets.length>n)notice(`Set ${r.sets.length}: ${m.teams[p[0]>p[1]?0:1].name} won ${p.join(' – ')}`);
+ else if(m.events.length>count&&m.events[m.events.length-1].kind==='timeout')notice('Timeout recorded.');}
 root.addEventListener('change',e=>{
  if(e.target.matches('[data-roster]')){
   const select=e.target, side=select.dataset.roster, team=select.value===''?null:savedTeams()[Number(select.value)];
@@ -110,6 +116,7 @@ root.addEventListener('click',e=>{
   if(confirm('Delete this match? Its score and spectator link will be removed.')){removeMatches([id]);window.sideoutHome?window.sideoutHome():(page='setup',render());}
   return;
  }
+ if(action==='summary'){shareResult();return;}
  if(action==='rematch'){page='setup';setup(current());scrollTo(0,0);return;}
  if(action==='new'){page='setup';render();scrollTo(0,0);return;}
  if(action==='open'){page='game';id=value;published=false;render();sync();scrollTo(0,0);return;}
@@ -122,6 +129,12 @@ root.addEventListener('click',e=>{
  if(action==='back'){if(type)type=null;else pick=null;}
  match(current());
 });
+function shareResult(){
+ const m=current(),r=replay(m);
+ const top=m.teams.flatMap((t,i)=>t.players.map((p,j)=>{const s=r.stats[i][j];return [s.Attack+s.Block+s.Ace,p];})).sort((x,y)=>y[0]-x[0])[0];
+ const text=`${m.teams[0].name} ${r.wins[0]} - ${r.wins[1]} ${m.teams[1].name}\nSets: ${r.sets.map(s=>s.join('-')).join(', ')}${top&&top[0]?`\nTop scorer: ${top[1]} (${top[0]})`:''}`;
+ if(window.SideoutDevice)SideoutDevice.share(text);else if(navigator.share)navigator.share({text}).catch(()=>{});else window.open('https://wa.me/?text='+encodeURIComponent(text));
+}
 async function sync(){
  const m=current();if(m&&!view)window.SideoutLive?.update(m);
  if(onPhone||location.port!=='8787'||!m||syncing||view)return;syncing=true;

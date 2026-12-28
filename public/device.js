@@ -1,5 +1,5 @@
 // Enables accounts, rooms and live scores when served by the club server or used in the APK.
-window.SideoutService={base:()=>location.hostname==='appassets.androidplatform.net'?'http://192.168.1.77:8791':(location.port==='8791'||location.hostname.endsWith('.workers.dev'))?location.origin:''};
+window.SideoutService={base:()=>location.hostname==='appassets.androidplatform.net'?'https://sideout-live.vilas-sideout.workers.dev':(location.port==='8791'||location.hostname.endsWith('.workers.dev'))?location.origin:''};
 savedTeams=()=>SideoutTeams.saved(); // match setup and tournaments also see "My teams"
 
 const tabs=document.querySelector('#tabs'),avatar=document.querySelector('#avatar');

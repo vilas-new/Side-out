@@ -54,3 +54,5 @@ input,select,textarea{border-color:#cfd7e3;border-radius:8px}input:focus,select:
 .match-indicator,.avatar-large{background:#fff2cc;color:#6b4a00}.match-indicator.final,.stats-strip>div,.empty{background:#eef1f6;color:var(--muted)}
 #tabs:not([hidden]){border-color:#e1e6ee;border-radius:0}#tabs button{color:#6b7789}#tabs button[aria-current=page]{color:#1f5eff}
 #tabs button[aria-current=page] span{background:#e8efff}#tabs svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+
+#tabs button{min-width:0;white-space:nowrap;font-size:.68rem}td,th{padding:7px 4px}

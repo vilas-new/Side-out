@@ -26,7 +26,7 @@
  }
  async function request(action, body, bearer) {
   if (!host()) throw Error('Online accounts are unavailable here. You can still create a profile on this device.');
-  if (body.password && crypto.subtle) body = {...body, password: await stretch(body.password, body.phone)};
+  if (body.password && crypto.subtle) body = {...body, password: await stretch(body.password, body.phone||draft.phone)};
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {

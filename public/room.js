@@ -21,7 +21,7 @@ async function refresh(){
  const players=r.players.map(p=>`<div class="log"><b>${esc(p.name)}</b> · ${p.team!==null?esc(r.teams[p.team].name):esc(p.state)}
  ${admin?(p.state==='pending'?`<div class="row"><button data-room="approve" data-id="${p.id}">Approve</button><button data-room="reject" data-id="${p.id}">Decline</button></div>`:`<label>Team<select id="room-team-${p.id}">${choices(p)}</select></label><button data-room="assign" data-id="${p.id}">Save assignment</button>`):''}</div>`).join('');
  root.innerHTML=`<section class="hero"><div class="eyebrow">TOURNAMENT REGISTRATION</div><h1>${esc(r.title)}</h1><p>${admin?'Organiser view':'Register for this tournament.'}</p></section>
- <section class="card"><h2>Register a player</h2><form id="room-register"><label>Player name<input required name="name" maxlength="60"></label><button>Send registration</button></form></section>
+ ${!admin&&localStorage.getItem('sideout.reg.'+roomId)?`<p class="card">${esc(localStorage.getItem('sideout.reg.'+roomId))}: ${r.players.some(p=>p.name===localStorage.getItem('sideout.reg.'+roomId))?'you are in a team.':'registration sent. Waiting for the organiser to approve and assign a team.'}</p>`:''}<section class="card"><h2>Register a player</h2><form id="room-register"><label>Player name<input required name="name" maxlength="60"></label><button>Send registration</button></form></section>
  <section class="card"><h2>${admin?'Registrations':'Team rosters'}</h2>${players||'<p>No players listed yet.</p>'}<button data-room="refresh">Refresh</button></section>
  <section class="card"><h2>Teams</h2>${r.teams.map(t=>`<div class="log">${esc(t.name)} · ${r.players.filter(p=>p.team===t.id).length}/${r.cap} players</div>`).join('')}</section>
  ${admin?'<div class="row"><button data-room="invite">Player invite</button><button data-room="export">Use teams for fixtures</button></div>':''}`;
@@ -34,7 +34,7 @@ document.addEventListener('submit',async e=>{
  if(!window.SideoutAccount?.session()?.token){window.SideoutAccount?.open();return;}
  const title=val('title');const result=await api({title,teams:val('teams').split(/\r?\n/).map(n=>n.trim()).filter(Boolean),cap:+val('capacity')});
  roomId=result.id;key=result.organiser;localStorage.setItem(dbKey,JSON.stringify([...records(),{id:roomId,key,host:base,title}]));
- }else{await api({action:'register',name:val('name')});notice('Registration received.');}refresh();}catch(err){notice(err instanceof TypeError?'Offline. Try again when connected.':err.message);}
+ }else{await api({action:'register',name:val('name')});localStorage.setItem('sideout.reg.'+roomId,val('name'));notice('Registration received.');}refresh();}catch(err){notice(err instanceof TypeError?'Offline. Try again when connected.':err.message);}
 });
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-room],[data-room-open]');if(!b)return;if(b.dataset.roomOpen){open(b.dataset.roomOpen);return;}

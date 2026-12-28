@@ -37,7 +37,7 @@
     selected = team;
     root.innerHTML = `<div class="row">${action('All teams', 'list', 'class="text-link"')}</div>
       <div class="page-head"><span class="kicker">TEAM</span><h1>${esc(team.name)}</h1><p>${countLabel(team.players.length)}</p></div>
-      <div class="home-actions">${action('Start a match', 'score', 'class="primary"')}${action(team.id ? 'Edit team' : 'Save team', 'edit')}</div>
+      <div class="home-actions">${action('Start a match', 'score', 'class="primary"')}${action(team.id ? 'Edit team' : 'Save team', 'edit')}${team.id ? action('Delete', 'delete') : ''}</div>
       <section class="card"><h2>Team roster</h2>${team.players.length ? '<ol>' + team.players.map(p => '<li>' + esc(p) + '</li>').join('') + '</ol>' : '<p>Add players when you are ready to score.</p>'}</section>`;
     scrollTo(0, 0);
   }
@@ -79,6 +79,7 @@
         break;
       }
       case 'edit': edit(selected); break;
+      case 'delete': if(confirm('Delete this saved team?')){localStorage.setItem(storeKey,JSON.stringify(managed().filter(t=>t.id!==selected.id)));open();} break;
       case 'score': window.SideoutStartWithTeam(selected); break;
       case 'add-player': {
         const rows = document.querySelector('#team-players');

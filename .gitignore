@@ -2,3 +2,7 @@
 matches.sqlite3
 .local-club/
 .wrangler/
+
+.dev.vars*
+.env*
+dist/

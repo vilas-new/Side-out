@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import worker from '../hosting/worker.mjs';
 import {database} from '../hosting/local-db.mjs';
 const env={DB:database()},origin='https://club.test';
@@ -11,12 +11,17 @@ async function call(path,method='GET',body,secret,headers={}){
  return {status:res.status,value:text.startsWith('{')||text.startsWith('[')?JSON.parse(text):text};
 }
 const social=(p,data,key)=>call('/api/social/'+p,data?'POST':'GET',data,key);
-const playerKey=hex(32),fanKey=hex(32),scorer=hex(32);
-const player=(await social('register',{handle:'setter',adult:true},playerKey)).value;
-const fan=(await social('register',{handle:'watcher',adult:true},fanKey)).value;
+async function register(name){
+ const ticket=hex(32);
+ await env.DB.prepare('INSERT INTO phone_verification(digest,phone,expires) VALUES(?,?,?)')
+  .bind(createHash('sha256').update(ticket).digest('hex'),'wa:'+String(Math.floor(1e11+Math.random()*1e10)),Math.floor(Date.now()/1000)+300).run();
+ return call('/api/account/complete','POST',{registrationToken:ticket,name,adult:true});
+}
+const player=(await register('Setter')).value,fan=(await register('Watcher')).value;
+const playerKey=player.token,fanKey=fan.token,scorer=hex(32);
 const tour=hex(16),mid=hex(16),single=hex(16);
 const snapshot={rev:1,teams:['A','B'],points:[0,0],wins:[0,0],final:false,set:1,tournament:{id:tour,name:'Cup'}};
-const registered=await call('/api/account/signup','POST',{name:'Taylor',position:'Setter',adult:true,phone:'u0107@example.com',password:'Test match registration only'});
+const registered=await register('Taylor');
 assert.equal(registered.status,201);
 const session={'X-Player-Session':registered.value.token};
 const publish=(id,data,key=scorer)=>call('/api/m/'+id,'PUT',data,key,session);

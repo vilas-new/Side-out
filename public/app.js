@@ -31,7 +31,7 @@ function teamFields(label,side,saved,team){
 
 function setup(previous){
  const saved=savedTeams();
- root.innerHTML=`<section class="hero"><div class="eyebrow">MATCH SETUP</div><h1>${previous?'Rematch':'Quick match'}</h1><p>${previous?'Review the teams and start the next match.':'Pick your sides and take the court.'}</p></section>${competitionMenu()}<form id="setup"><div class="cols teams">${['Home','Away'].map((label,i)=>teamFields(label,i,saved,previous?.teams[i])).join('')}</div><section class="card"><h2>Match rules</h2><div class="cols"><label>Match length<select name="best"><option value="1">One set</option><option value="3" selected>Best of 3</option><option value="5">Best of 5</option></select></label><label>Rotation<select name="rotate"><option value="yes">With rotation</option><option value="no">Without rotation</option></select></label><label>Points per set<input name="target" type="number" min="1" max="99" value="25" required></label><label>Deciding set points<input name="decider" type="number" min="1" max="99" value="15" required></label><label>First serve<select name="first"><option value="0">Home side</option><option value="1">Away side</option></select></label></div><p class="tag">Win by two. First serve alternates between sets.</p></section><details><summary>Optional live video</summary><label>YouTube Live link<input name="video" type="url" placeholder="https://www.youtube.com/watch?v=…"></label></details><button class="primary wide">Start match</button></form>${library()}`;
+ root.innerHTML=`<section class="hero"><div class="eyebrow">MATCH SETUP</div><h1>${previous?'Rematch':'Quick match'}</h1><p>${previous?'Review the teams and start the next match.':'Pick your sides and take the court.'}</p></section>${competitionMenu()}<form id="setup"><div class="cols teams">${['Home','Away'].map((label,i)=>teamFields(label,i,saved,previous?.teams[i])).join('')}</div><section class="card"><h2>Match rules</h2><div class="cols"><label>Match length<select name="best"><option value="1">One set</option><option value="3" selected>Best of 3</option><option value="5">Best of 5</option></select></label><label>Rotation<select name="rotate"><option value="yes">With rotation</option><option value="no">Without rotation</option></select></label><label>Points per set<input name="target" type="number" min="1" max="99" value="25" required></label><label>Deciding set points<input name="decider" type="number" min="1" max="99" value="15" required></label><label>First serve<select name="first"><option value="0">Home side</option><option value="1">Away side</option></select></label></div><p class="tag">Win by two. First serve alternates between sets.</p></section>${SideoutMedia.fields(previous)}<details><summary>Optional live video</summary><label>YouTube Live link<input name="video" type="url" placeholder="https://www.youtube.com/watch?v=…"></label></details><button class="primary wide">Start match</button></form>${library()}`;
  if(previous){
   const form=document.querySelector('#setup');
   for(const [name,val] of Object.entries(previous.rules)){
@@ -55,7 +55,7 @@ root.addEventListener('submit',e=>{
  if(teams.some(t=>!t.name||!t.players.length||t.players.length>12)){notice('Enter a team name and 1–12 players per side.');return;}
  const video=get('video');if(video&&!validVideo(video)){notice('Enter an HTTPS YouTube link.');return;}
  const rules={best:+get('best'),target:+get('target'),decider:+get('decider'),rotate:get('rotate')==='yes',first:+get('first')};
- createMatch(teams,rules,video);
+ createMatch(teams,rules,video,{venue:get('venue'),banner:get('banner')});
 });
 
 function createMatch(teams,rules,video='',context={}){
@@ -76,7 +76,7 @@ function match(m,viewer=false){
  const status=viewer?'SPECTATOR VIEW':'MATCH DESK';
  const winner='winner' in r?r.winner:(r.wins[0]>r.wins[1]?0:1);
  const title=r.finished?(winner==null?'Match abandoned':`${names[winner]} wins`): `Set ${set}`;
- let html=`<section class="board"><div class="eyebrow">${status} · ${r.finished?'FINAL':'LIVE'}</div><h1>${title}</h1><div class="score">${names.map((n,i)=>`<div><span>${n}</span><b>${r.points[i]}</b><small>${r.wins[i]} SETS</small></div>`).join('')}</div><footer>${r.finished?esc(r.outcome||'Match complete'):`Serving · ${names[r.serve]} · ${esc(m.teams[r.serve].players[r.order[r.serve]])}`}</footer></section>`;
+ let html=SideoutMedia.show(m)+`<section class="board"><div class="eyebrow">${status} · ${r.finished?'FINAL':'LIVE'}</div><h1>${title}</h1><div class="score">${names.map((n,i)=>`<div><span>${n}</span><b>${r.points[i]}</b><small>${r.wins[i]} SETS</small></div>`).join('')}</div><footer>${r.finished?esc(r.outcome||'Match complete'):`Serving · ${names[r.serve]} · ${esc(m.teams[r.serve].players[r.order[r.serve]])}`}</footer></section>`;
  if(!viewer&&!r.finished){
  const side=type==='Error'?1-pick:pick;
  const players=pick===null?[]:(r.lineups?.[side]||m.teams[side].players.map((_,i)=>i));

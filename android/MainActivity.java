@@ -16,6 +16,7 @@ public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
 
     private WebView scorer;
+    private ValueCallback<Uri[]> photoPicker;
     private String pendingExport;
 
     public final class DeviceActions {
@@ -46,6 +47,13 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == 18) {
+            ValueCallback<Uri[]> callback = photoPicker;
+            photoPicker = null;
+            Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+            if (callback != null) callback.onReceiveValue(uri != null && "content".equals(uri.getScheme()) ? new Uri[]{uri} : null);
+            return;
+        }
         if (request != 17) return;
         String content = pendingExport;
         pendingExport = null;
@@ -84,13 +92,26 @@ public final class MainActivity extends Activity {
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (photoPicker != null) photoPicker.onReceiveValue(null);
+                photoPicker = callback;
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), 18);
+                } catch (ActivityNotFoundException ex) {
+                    photoPicker = null;
+                    callback.onReceiveValue(null);
+                }
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String path = uri.getPath();
                 if ("https".equals(uri.getScheme()) && HOST.equals(uri.getHost()) && path != null
-                    && path.matches("/(index\\.html|(app|rules|court|profiles|tournament|live|room|device|social|account|teams)\\.js|style\\.css|icon-(192|512)\\.png|manifest\\.webmanifest)")) {
+                    && path.matches("/(index\\.html|(app|media|rules|court|profiles|tournament|live|room|device|social|account|teams)\\.js|style\\.css|icon-(192|512)\\.png|manifest\\.webmanifest)")) {
                     String mime = path.endsWith(".js") ? "application/javascript" : path.endsWith(".css") ? "text/css"
                         : path.endsWith(".png") ? "image/png" : path.endsWith(".html") ? "text/html" : "application/manifest+json";
                     try {
@@ -109,9 +130,9 @@ public final class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 String host = uri.getHost();
                 if (request.isForMainFrame() && "https".equals(uri.getScheme()) && host != null
-                    && (host.equals("youtu.be") || host.equals("youtube.com") || host.equals("www.youtube.com") || host.equals("m.youtube.com"))) {
+                    && (host.equals("wa.me") || host.equals("youtu.be") || host.equals("youtube.com") || host.equals("www.youtube.com") || host.equals("m.youtube.com"))) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
-                    catch (ActivityNotFoundException ex) { Toast.makeText(MainActivity.this,"Install a browser to open the stream.",Toast.LENGTH_SHORT).show(); }
+                    catch (ActivityNotFoundException ex) { Toast.makeText(MainActivity.this,"Install a browser to open this link.",Toast.LENGTH_SHORT).show(); }
                 }
                 return true;
             }

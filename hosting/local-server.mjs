@@ -11,10 +11,7 @@ mkdirSync(state,{recursive:true});const codeFile=resolve(state,'publishing-code.
 if(!existsSync(codeFile))writeFileSync(codeFile,randomBytes(16).toString('hex'),{flag:'wx'});
 const env={
  DB:database(resolve(state,'club.sqlite')),PUBLISH_CODE:readFileSync(codeFile,'utf8').trim(),
- MAIL_DEMO:process.env.MAIL_DEMO,MAIL_WEBHOOK_URL:process.env.MAIL_WEBHOOK_URL,MAIL_WEBHOOK_SECRET:process.env.MAIL_WEBHOOK_SECRET,
- TWILIO_ACCOUNT_SID:process.env.TWILIO_ACCOUNT_SID,
- TWILIO_AUTH_TOKEN:process.env.TWILIO_AUTH_TOKEN,
- TWILIO_VERIFY_SERVICE_SID:process.env.TWILIO_VERIFY_SERVICE_SID
+ WA_NUMBER:process.env.WA_NUMBER,WA_PHONE_ID:process.env.WA_PHONE_ID,WA_APP_SECRET:process.env.WA_APP_SECRET,WA_VERIFY_TOKEN:process.env.WA_VERIFY_TOKEN,
 };
 const mime={'.js':'application/javascript','.css':'text/css','.html':'text/html; charset=utf-8','.png':'image/png','.webmanifest':'application/manifest+json'};
 http.createServer(async(req,res)=>{
@@ -22,7 +19,7 @@ http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://'+req.headers.host);
  if(/^\/(api\/|rooms(?:\/|$)|m\/)/.test(url.pathname)){
    const chunks=[];let size=0;
-   for await(const chunk of req){size+=chunk.length;if(size>10000){res.writeHead(413);res.end();return;}chunks.push(chunk);}
+   for await(const chunk of req){size+=chunk.length;if(size>160000){res.writeHead(413);res.end();return;}chunks.push(chunk);}
    const request=new Request(url,{method:req.method,headers:{...req.headers,'cf-connecting-ip':req.socket.remoteAddress},...(chunks.length?{body:Buffer.concat(chunks)}:{})});
    const out=await service.fetch(request,env);const replyHeaders=Object.fromEntries(out.headers);
    if(req.headers.origin==='https://appassets.androidplatform.net' && req.method==='OPTIONS')replyHeaders['Access-Control-Allow-Private-Network']='true';
@@ -33,6 +30,6 @@ http.createServer(async(req,res)=>{
  res.writeHead(200,{'Content-Type':mime[extname(path)],'Cache-Control':'no-cache'});res.end(readFileSync(path));
  }catch(err){console.error(err.message);res.writeHead(500);res.end('Club server unavailable');}
 }).listen(Number(process.env.SIDEOUT_PORT||8791),process.env.SIDEOUT_BIND||'0.0.0.0',()=>{
- for(const ips of Object.values(networkInterfaces()))for(const ip of ips||[])if(ip.family==='IPv4'&&!ip.internal)console.log('Phone URL  http://'+ip.address+':8791/');
+ if(process.env.SIDEOUT_BIND!=='127.0.0.1')for(const ips of Object.values(networkInterfaces()))for(const ip of ips||[])if(ip.family==='IPv4'&&!ip.internal)console.log('Phone URL  http://'+ip.address+':8791/');
  console.log('Organiser publishing code is in '+codeFile);
 });

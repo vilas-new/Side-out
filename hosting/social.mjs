@@ -27,26 +27,20 @@ export async function social(req,env){
    const q=(url.searchParams.get('q')||'').slice(0,254).toLowerCase();
    const mode=url.searchParams.get('mode'),user=person?.id||'';
    const mid=url.searchParams.get('match'),tid=url.searchParams.get('tournament');
-   const rows=mid?await query('SELECT id,snapshot,changed FROM live_match WHERE id=? AND closed=0',mid).all():tid?await query("SELECT id,snapshot,changed FROM live_match WHERE closed=0 AND json_extract(snapshot,'$.tournament.id')=? ORDER BY changed DESC LIMIT 60",tid).all():mode==='feed'?await query(feedSQL,user).all():await db.prepare('SELECT id,snapshot,changed FROM live_match WHERE closed=0 ORDER BY changed DESC LIMIT 60').all();
+   const rows=mid?await query('SELECT id,snapshot,changed FROM live_match WHERE id=? AND closed=0',mid).all():tid?await query("SELECT id,snapshot,changed FROM live_match WHERE closed=0 AND json_extract(snapshot,'$.tournament.id')=? ORDER BY changed DESC LIMIT 60",tid).all():mode==='feed'?await query(feedSQL,user).all():url.searchParams.has('home')?await db.prepare("SELECT id,snapshot,changed FROM live_match WHERE closed=0 ORDER BY json_extract(snapshot,'$.final'),changed DESC LIMIT 3").all():await db.prepare('SELECT id,snapshot,changed FROM live_match WHERE closed=0 ORDER BY changed DESC LIMIT 60').all();
    const follows=(await query('SELECT kind,target FROM follows WHERE user=? LIMIT 1000',user).all()).results;
-   const phone=q.trim(); // email address is stored in the phone column
-   const cols="SELECT p.id,p.handle,COALESCE(a.name,p.handle) AS name FROM player p LEFT JOIN phone_account a ON a.player_id=p.id ";
+
+   const cols="SELECT p.id,p.handle,EXISTS(SELECT 1 FROM player_photo WHERE id=p.id) AS photo,COALESCE(a.name,p.handle) AS name FROM player p LEFT JOIN phone_account a ON a.player_id=p.id ";
    const players=!person||mode!=='players'?[]:!q.trim()
     ?(await query(cols+"WHERE p.id IN (SELECT target FROM follows WHERE user=? AND kind='player') ORDER BY name LIMIT 100",user).all()).results
-    :q.trim().length<3?[]:(await query(cols+"WHERE p.id!=?3 AND (a.phone=?2 OR instr(p.handle,?1)>0 OR instr(lower(a.name),?1)>0) ORDER BY name LIMIT 20",q.trim(),phone,user).all()).results;
+    :q.trim().length<3?[]:(await query(cols+"WHERE p.id!=?2 AND (instr(p.handle,?1)>0 OR instr(lower(a.name),?1)>0) ORDER BY name LIMIT 20",q.trim(),user).all()).results;
    return reply({me:person||null,players,follows,matches:rows.results.map(r=>({id:r.id,changed:r.changed,...JSON.parse(r.snapshot)}))});
   }
  }
  if(req.method!=='POST')return reply({error:'Unknown action.'},404);
  const raw=await req.text();if(raw.length>4000)return reply({error:'Request too large.'},413);
  let data;try{data=JSON.parse(raw);}catch{return reply({error:'Invalid JSON.'},400);}if(!data||typeof data!=='object')return reply({error:'Invalid request.'},400);
- if(action==='register'){
-  if(!credential||typeof data.handle!=='string'||!/^[a-z0-9_]{3,24}$/.test(data.handle)||data.adult!==true)return reply({error:'Choose an adult public profile and a unique 3–24 character handle.'},400);
-  if(person)return reply(person);
-  const id=crypto.randomUUID().replaceAll('-','');
-  const res=await query('INSERT OR IGNORE INTO player VALUES(?,?,?)',id,data.handle,credential).run();
-  return res.meta.changes?reply({id,handle:data.handle},201):reply({error:'That handle is taken.'},409);
- }
+ if(action==='register')return reply({error:'Use WhatsApp to register.'},403);
  if(action==='approve'){
   if(!credential||!idOK(data.match)||!idOK(data.player))return reply({error:'Invalid approval.'},400);
   const res=await query('UPDATE appearances SET approved=? WHERE match_id=? AND player_id=? AND EXISTS(SELECT 1 FROM live_match WHERE id=? AND owner=? AND closed=0)',data.approved===true?1:0,data.match,data.player,data.match,credential).run();

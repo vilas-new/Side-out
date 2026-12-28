@@ -1,3 +1,5 @@
+import {photos} from './photos.mjs';
+import {webhook} from './whatsapp.mjs';
 import {account, authenticatedPlayer} from './account.mjs';
 import {social} from './social.mjs';
 import {routeRooms} from '../cloud/room/worker.mjs';
@@ -12,11 +14,11 @@ function validate(x){
     const tournament=t && /^[a-f0-9]{32}$/.test(t.id) && typeof t.name==='string'?{id:t.id,name:t.name.slice(0,80)}:null;
     let video='';
     try {const u=new URL(x.video);if(u.protocol==='https:'&&['youtube.com','www.youtube.com','m.youtube.com','youtu.be'].includes(u.hostname))video=u.href.slice(0,500);}catch{}
-    return {tournament,video,rev:x.rev,teams:x.teams,points:x.points,wins:x.wins,final:x.final,set:x.set};
+    return {venue:typeof x.venue==="string"?x.venue.trim().slice(0,140):"",banner:x.banner===true,tournament,video,rev:x.rev,teams:x.teams,points:x.points,wins:x.wins,final:x.final,set:x.set};
 }
 const escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function page(s,at,id){
-    return `<!doctype html><html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">${s.final?'':'<meta http-equiv="refresh" content="15">'}<title>Sideout · Match score</title><style>body{background:#f5f4ee;color:#172d37;font:18px system-ui,sans-serif;max-width:620px;margin:8vh auto;padding:16px}header{font-weight:bold;letter-spacing:.12em}main{padding:24px;border-radius:18px;background:#1d4351;color:white;margin-top:18px}section{display:flex;justify-content:space-between;gap:20px;align-items:center;margin:12px 0}strong{font-size:3.5rem;color:#c6ee68}span{overflow-wrap:anywhere}footer{font-size:.85em}</style><header>SIDEOUT</header><main><h1>${s.final?'Final score':`Set ${s.set}`}</h1>${s.teams.map((n,i)=>`<section><span>${escapeHtml(n)}<br>${s.wins[i]} sets won</span><strong>${s.points[i]}</strong></section>`).join('')}</main><p><a href="/?match=${id}">Follow match or check in as a player</a></p><footer>Last updated ${new Date(at).toISOString().slice(0,19).replace('T',' ')} UTC · <a href="">Refresh</a></footer></html>`;
+    return `<!doctype html><html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">${s.final?'':'<meta http-equiv="refresh" content="15">'}<title>Sideout · Match score</title><style>body{background:#09111f;color:#f1f6ff;font:18px system-ui,sans-serif;max-width:620px;margin:8vh auto;padding:16px}a{color:#70e6cf}img{width:100%;border-radius:12px}header{font-weight:bold;letter-spacing:.12em}main{padding:24px;border-radius:18px;background:#1d4351;color:white;margin-top:18px}section{display:flex;justify-content:space-between;gap:20px;align-items:center;margin:12px 0}strong{font-size:3.5rem;color:#c6ee68}span{overflow-wrap:anywhere}footer{font-size:.85em}</style><header>SIDEOUT</header><main>${s.banner?`<img alt="Match banner" src="/api/photo/match/${id}">`:''}${s.venue?`<p>${escapeHtml(s.venue)}</p>`:''}<h1>${s.final?'Final score':`Set ${s.set}`}</h1>${s.teams.map((n,i)=>`<section><span>${escapeHtml(n)}<br>${s.wins[i]} sets won</span><strong>${s.points[i]}</strong></section>`).join('')}</main><p><a href="/?match=${id}">Follow match or check in as a player</a></p><footer>Last updated ${new Date(at).toISOString().slice(0,19).replace('T',' ')} UTC · <a href="">Refresh</a></footer></html>`;
 }
 const write=`INSERT INTO live_match(id,owner,rev,snapshot,changed,closed)
     SELECT ?1,?2,?3,?4,?5,?6 WHERE ?7=1 OR EXISTS(SELECT 1 FROM live_match WHERE id=?1 AND owner=?2)
@@ -24,6 +26,9 @@ const write=`INSERT INTO live_match(id,owner,rev,snapshot,changed,closed)
     WHERE owner=excluded.owner AND closed=0 AND (excluded.closed=1 OR excluded.rev>rev)`;
 async function handle(req,env){
     const url=new URL(req.url);
+    const photo=url.pathname.match(/^\/api\/photo\/(player|match)\/([a-f0-9]{32})$/);
+    if(photo)return photos(req,env.DB,photo[1],photo[2]);
+    if(url.pathname==='/api/whatsapp')return webhook(req,env);
     if(url.pathname.startsWith('/api/account/'))return account(req,env);
     if(url.pathname.startsWith('/api/social/'))return social(req,env);
     if(url.pathname.startsWith('/rooms')){
@@ -35,7 +40,7 @@ async function handle(req,env){
     const [,kind,id]=route;
     if(kind==='m'&&req.method==='GET'){
         const row=await env.DB.prepare('SELECT snapshot,changed FROM live_match WHERE id=? AND closed=0').bind(id).first();
-        return row?response(200,page(JSON.parse(row.snapshot),row.changed,id),{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"}):response(404,'This match link is unavailable.');
+        return row?response(200,page(JSON.parse(row.snapshot),row.changed,id),{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'"}):response(404,'This match link is unavailable.');
     }
     if(kind!=='api/m')return response(405,'Unsupported method');
     if(req.method==='OPTIONS')return response(204,null);

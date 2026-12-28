@@ -1,0 +1,12 @@
+CREATE TABLE IF NOT EXISTS wa_pending (
+ proof TEXT PRIMARY KEY, challenge TEXT UNIQUE NOT NULL, sender TEXT, expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS wa_expiry ON wa_pending(expires);
+CREATE TABLE IF NOT EXISTS player_photo (
+ id TEXT PRIMARY KEY REFERENCES player(id) ON DELETE CASCADE, jpeg TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS match_photo (
+ id TEXT PRIMARY KEY REFERENCES live_match(id) ON DELETE CASCADE, jpeg TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS clear_match_photo AFTER UPDATE OF closed ON live_match
+WHEN NEW.closed=1 BEGIN DELETE FROM match_photo WHERE id=NEW.id; END;

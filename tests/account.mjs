@@ -13,9 +13,15 @@ async function post(action,data,key){
  return [response.status,await response.json()];
 }
 const params={phone:'u0101@example.com',password:'a local test passphrase',name:'Tess Lin',position:'Setter',adult:true};
-const [status,p]=await post('signup',params);
-assert.equal(status,201);assert.equal(p.name,'Tess Lin');assert(!('phone' in p));assert(!('password' in p));
-assert.equal((await post('signup',params))[0],409);
+// Seed a pre-update password account. Public signup is WhatsApp-only.
+async function seed(id,phone,handle){
+ const verifier=createHash('sha256').update('salt'+params.password).digest('hex');
+ await db.prepare("INSERT INTO phone_account VALUES(?,?,?,?,?,?,?)").bind(phone,id,handle,params.name,params.position,'salt',verifier).run();
+}
+await seed('1'.repeat(32),params.phone,'tess');
+const [status,p]=await post('login',params);
+assert.equal(status,200);assert.equal(p.name,'Tess Lin');assert(!('phone' in p));assert(!('password' in p));
+assert.equal((await post('signup',params))[0],403);
 assert.equal((await post('login',{...params,password:'wrong'}))[0],401);
 const [ok,q]=await post('login',params);
 assert.equal(ok,200);assert.equal(p.id,q.id);assert.notEqual(p.token,q.token);
@@ -26,8 +32,9 @@ assert.equal((await post('profile',{name:'Tess L.',position:'Libero'},q.token))[
 await post('logout',{},q.token);assert(!await authenticatedPlayer(db,q.token));assert(await authenticatedPlayer(db,p.token));
 const legacy='a'.repeat(64),legacyId='b'.repeat(32);
 await db.prepare('INSERT INTO player VALUES(?,?,?)').bind(legacyId,'old_player',createHash('sha256').update(legacy).digest('hex')).run();
-const [,linked]=await post('signup',{...params,phone:'u0102@example.com'},legacy);assert.equal(linked.id,legacyId);
+await seed(legacyId,'u0102@example.com','old_player');
+const [,linked]=await post('login',{...params,phone:'u0102@example.com'});assert.equal(linked.id,legacyId);
 await db.prepare("UPDATE player_session SET expires=0 WHERE player_id=?").bind(legacyId).run();assert(!await authenticatedPlayer(db,linked.token));
 assert.equal((await authenticatedPlayer(db,legacy)).id,legacyId);
 let denied=0;for(let i=0;i<11;i++)denied=(await post('login',{...params,password:'wrong'}))[0];
-assert.equal(denied,429);db.close();console.log('PASS signup, login across devices, profile edit, session revocation/expiry, legacy linkage and throttling');
+assert.equal(denied,429);db.close();console.log('PASS legacy signup blocked, login across devices, profile edit, session revocation/expiry, legacy linkage and throttling');

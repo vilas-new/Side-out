@@ -56,3 +56,59 @@ input,select,textarea{border-color:#cfd7e3;border-radius:8px}input:focus,select:
 #tabs button[aria-current=page] span{background:#e8efff}#tabs svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
 
 #tabs button{min-width:0;white-space:nowrap;font-size:.68rem}td,th{padding:7px 4px}
+
+/* Night court */
+:root{color-scheme:dark;--ink:#f1f6ff;--muted:#a7b8cc;--accent:#62e8cd;--line:#293950;--panel:#131f32;background:#09111f;color:var(--ink)}
+body{background:radial-gradient(ellipse at 90% 0,#11293a,transparent 26rem);min-height:100vh}
+header,#tabs:not([hidden]){background:#0c1728f7;border-color:var(--line);backdrop-filter:blur(16px)}
+header{border-bottom:1px solid var(--line)}
+main{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+.bar #avatar,.avatar-large{padding:0;overflow:hidden;background:#22434b;color:var(--accent);flex-shrink:0}
+.portrait{display:block;width:48px;height:48px;object-fit:cover;border-radius:50%}
+#avatar .portrait,.avatar-large .portrait{width:100%;height:100%}
+.home-title{margin:10px 0 20px}.home-title h1{margin-top:4px}.home-title small,.eyebrow{color:var(--accent)}
+.card,details,.match-row,.entry,.mc,.home-feed,.action-list,.match-tile{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 18px #0001}
+details details,.card details{background:#101b2c}
+button,.link,.quick button{background:#1c2c43;border-color:#324660;color:var(--ink);border-radius:12px}
+button:hover,.link:hover{background-color:#253955}
+button.primary,.primary,#tabs [data-tab=start] span{background:var(--accent);color:#062629;border-color:transparent;font-weight:750}
+button.primary:hover,.primary:hover{background:#81fbe0}
+a,summary,.text-link,.kicker,.mini-score,.entry-step,.mc-foot,.player-name small{color:var(--accent)}
+.text-link{background:transparent}
+.link.wide{display:block;text-align:center;text-decoration:none}
+button.danger,.form-error,[role=alert]{background:#361d2a;color:#ffadb6!important;border-color:#763747}
+input,textarea,select,.entry input,.entry select{color:var(--ink);background:#0b1525;border-color:#394962;min-width:0;font-size:16px}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input::placeholder{color:#8498b1}
+.hero,.board,.welcome-art,.court-card{background:linear-gradient(120deg,#173857,#12504d);border:1px solid #295963;border-radius:18px}
+.hero p{max-width:100%}.welcome-art:after{opacity:.65}
+.score b,.mc-team strong{font-variant-numeric:tabular-nums;color:#ffcf59}
+.entry p,.tag,.sub,.empty,.stats-strip span,.field-hint,.optional,.match-row small,.match-meta,.match-foot{color:var(--muted)}
+.empty,.stats-strip>div,.match-indicator.final,.mc-head i,.mc-foot{background:#17263b}
+.mc-head,.seg,.log,td,th,.action-list button{border-color:var(--line)}
+.mc-head i.on{background:#113d36;color:#72f1cb}
+.mc-team b,.player-name,.home-title h1,.player-top h1{overflow-wrap:anywhere;min-width:0}
+.mc-team strong{white-space:nowrap}
+#tabs button{color:#acbbcf;min-height:54px}
+#tabs button[aria-current=page],#tabs button[aria-current=page] span{color:var(--accent)}
+#tabs button[aria-current=page] span{background:#123836}
+#tabs [data-tab=tours]{flex:1.45}
+.quick button{background:#17273c;min-height:86px;border-color:var(--line)}
+.quick button:first-child{background:#143b3e;border-color:#236062;color:#91f8e1}
+.cover{display:block;width:100%;max-height:300px;aspect-ratio:2.17;object-fit:cover;border-radius:12px;margin-bottom:8px}
+.mc .cover{border-radius:0;margin:0}
+.venue{display:block;font-size:.9rem;color:#c3d2df;padding:8px 0;overflow-wrap:anywhere}
+.venue b{color:var(--accent);margin-right:4px}.mc .venue{padding:8px 12px 2px}
+.picker{margin:12px 0}.picker small{color:#ffd472;letter-spacing:normal}.picker button{margin-top:8px}
+.picker .portrait{height:84px;width:84px;margin-top:8px}
+input[type=file]{padding:9px;font-size:.85rem}input::file-selector-button{background:#263f56;color:white;border:0;padding:10px;border-radius:7px}
+[hidden]{display:none!important}
+@media(max-width:480px){.quick button{font-size:.7rem}main{padding-inline:14px}.card,details{padding:14px}.entry{padding:16px}.bar{padding:12px 16px}.row>*{min-width:0}#tabs button{font-size:.63rem}}
+
+.quick svg{display:block;width:26px;height:26px;stroke:var(--accent);fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.quick [data-ui=tournaments] svg{stroke:#ffd06a}.quick [data-ui=register] svg{stroke:#b5acff}.quick [data-ui=directory] svg{stroke:#7fc8ff}
+.quick button{align-content:center;gap:9px}
+#tabs button span{display:grid;place-items:center;height:30px}
+#tabs [data-tab=start] span{height:38px}
+#tabs [data-tab=start] svg{width:25px;height:25px}
+#tabs button{grid-template-rows:38px auto;align-items:center}

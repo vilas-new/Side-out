@@ -16,7 +16,7 @@ function inner(id){
     const link=read(linkKey)[id];
     if(!link){
         if(!settings().host)return '<p>Online sharing is unavailable. Your match is saved on this phone.</p>';
-        return '<p>Publish team scores, the tournament name and any attached video link.</p>'+button(window.SideoutAccount?.session()?.token?'Publish live score':'Sign in to publish','start');
+        return '<p>Publish your banner, location, team scores, tournament name and any attached video link.</p>'+button(window.SideoutAccount?.session()?.token?'Publish live score':'Sign in to publish','start');
     }
     const label=messages.get(id)||(link.closing?'Removing the link when connected.':link.ack?'Score shared.':'Waiting to publish.');
     return `<p role="status">${escape(label)}</p>${!link.closing&&link.ack?`<label>Spectator link<input readonly value="${escape(link.host+'/m/'+link.id)}" onclick="this.select()"></label>${button('Share link','share')}`:''} <div class="row">${link.ack&&!link.closing?'<button type="button" data-checkins="'+escape(id)+'">Confirm players</button>':''}${button('Retry now','retry')}${blocked.has(id)?button('Sign in','signin'):''}${!link.closing?button('Stop sharing','stop'):''}</div>`;
@@ -28,7 +28,7 @@ function refresh(id){
 function snapshot(m){
     const r=replay(m);
     const t=m.tournamentId && JSON.parse(localStorage.getItem('sideout.tournaments.v1')||'[]').find(t=>t.id===m.tournamentId);
-    return {tournament:t?{id:t.id,name:t.name}:null,video:m.video||'',rev:m.rev,teams:m.teams.map(t=>t.name),points:r.points,wins:r.wins,final:r.finished,set:r.sets.length+(r.finished?0:1)};
+    return {venue:m.venue||t?.venue||'',banner:!!SideoutMedia.cover(m),tournament:t?{id:t.id,name:t.name}:null,video:m.video||'',rev:m.rev,teams:m.teams.map(t=>t.name),points:r.points,wins:r.wins,final:r.finished,set:r.sets.length+(r.finished?0:1)};
 }
 function saveLink(id,value){
     const all=read(linkKey);
@@ -49,6 +49,9 @@ async function update(m){
         if(link.host===config.host&&session?.token)headers['X-Player-Session']=session.token;
         if(!link.closing)headers['Content-Type']='application/json';
         const res=await fetch(link.host+'/api/m/'+link.id,{method:link.closing?'DELETE':'PUT',headers,credentials:'omit',redirect:'error',signal:abort.signal,body:link.closing?undefined:JSON.stringify(snapshot(m))});
+        if(res.ok&&!link.closing&&!link.ack&&SideoutMedia.cover(m)){
+            await SideoutMedia.upload('match',link.id,link.token,SideoutMedia.cover(m),link.host,abort.signal);
+        }
         const current=read(linkKey)[id];if(current?.id!==link.id)return;
         if(res.ok||res.status===410){
             if(link.closing || res.status===410){saveLink(id,null);messages.delete(id);}
@@ -67,7 +70,7 @@ async function update(m){
 const toursKey='sideout.live-tournaments.v1';
 function tournamentControls(tid){
     const enabled=!!read(toursKey)[tid];
-    return '<details><summary>Tournament live scores</summary><p>Publish team scores for every fixture started in this tournament. Followers can see each match as it starts.</p><button type="button" data-publish-tour="'+escape(tid)+'">'+(enabled?'Stop tournament sharing':'Share tournament scores')+'</button></details>';
+    return '<details><summary>Tournament live scores</summary><p>Publish the banner, location and team scores for every fixture started in this tournament. Followers can see each match as it starts.</p><button type="button" data-publish-tour="'+escape(tid)+'">'+(enabled?'Stop tournament sharing':'Share tournament scores')+'</button></details>';
 }
 function newFixture(m){
     const host=read(toursKey)[m.tournamentId];

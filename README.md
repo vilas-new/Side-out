@@ -1,30 +1,28 @@
-# Sideout phone pilot
+# Sideout · WhatsApp and match media
 
-## Install the Android update
+## Run in Codespaces
 
-Copy [Sideout-test.apk](dist/Sideout-test.apk) to your phone, open it and tap **Update**. Keep the existing Sideout installation to preserve matches and rosters. The signed APK supports Android 8 and newer. An Android App Bundle (.aab) is a store submission artifact; use the APK for this pilot.
+Use Node 24.2 or newer. Run `SIDEOUT_BIND=127.0.0.1 node hosting/local-server.mjs` and open the forwarded port 8791. Offline profiles and scoring work without credentials. Tests use temporary data and simulated messages.
 
-## Score a match without the PC
+## Activate the live service once
 
-1. Enter your name and optional position. On the next screen select **Play offline**. Later, open **Me** to edit your profile or connect an account.
-2. From **Home**, start a match. Choose a saved team or enter each player's name in its own field. Set the match length, target score and rotation mode.
-3. Score rallies and use undo to correct mistakes. For a short rehearsal, play one set to three, win by two. Close and reopen the app during play to check that your score resumes.
-4. From the final scorecard, choose a rematch to reuse both rosters. You can change players or rules before the next serve. **Matches** also lists past games.
-5. Open **Tournaments** to schedule league, knockout or group play, reuse squads and score fixtures. Standings and leaderboards update from the match results. Use **Me** for player stats and comparisons.
+1. Use the existing Cloudflare Worker and D1 database in `hosting/wrangler.jsonc`. Confirm the account, database ID and hostname. The deployment helper assumes the original Sideout database and room tables already exist. For a new database, first apply `hosting/schema.sql` and `cloud/room/schema.sql` to that database. Keep the app's Worker hostname in sync if you change it.
+2. Configure a [WhatsApp Business Platform](https://developers.facebook.com/docs/whatsapp/cloud-api/) app with a registered WhatsApp Business sending number. Have its international number, phone number ID, app secret and a random webhook verify token ready. Use a password manager to generate and retain the verify token. Keep secrets out of Git.
+3. Sign into Cloudflare from Codespaces. Run `bash hosting/activate-whatsapp.sh` from the project root. This runs the additive D1 migration, publishes the Worker and assets, and prompts separately for the four secrets. Run this during a quiet period. Without WhatsApp configuration, new online registration is disabled. Existing password users can still sign in without email verification. Choosing WhatsApp for the first time creates a separate identity.
+4. Set the WhatsApp webhook callback in Meta to `https://sideout-live.vilas-sideout.workers.dev/api/whatsapp`. Use the same verify token and subscribe the app to the business account's **messages** field. Enable production access in Meta before inviting users outside the test group.
+5. On a phone, tap **Continue with WhatsApp**, open WhatsApp, send the unchanged message and return to the same browser or app. Never send a sign-in message supplied by another person. A five-minute challenge and separate device proof are checked against the signed webhook. Only the sender number in that callback identifies the account. Sideout sends no outbound OTPs. Check [Meta pricing](https://business.whatsapp.com/products/platform-pricing/) and Cloudflare quotas before launch. The number, data, hosting and storage may have costs.
+6. Confirm new registration, closing and reopening, sign-out, and returning login on a real phone. Sessions renew at launch when online and expire after 180 days without renewal. Logout, revocation and cleared app storage require a new login. Local scorecards remain on the scoring device across sign-outs. Use a trusted device.
 
-The installed scorer works away from Wi-Fi. Matches and tournament records stay in the app on this phone. Signing in on another device gives access to the online profile and follows. It does not transfer private local scorecards.
+## Using the update
 
-## Try live scores and registration on a private network
+- Add or remove your photo in the top-right profile menu. Public accounts display photos in player search. Photos are resized and centre-cropped in the app. Local storage is limited, so use smaller images if storage fills up.
+- Add a cover and venue at match or tournament creation. Share the match from **Share score online** or enable **Tournament live scores**. Shared fixtures carry the tournament banner, venue and assigned court. The home feed shows up to three public matches with live scores first. Tournaments appear when a fixture is shared. Stopping sharing removes its public image. The separate Python LAN pilot shares over the local network automatically.
+- Open **Fixtures → Edit fixtures**. Swap seeds before the first match, or swap unstarted matches within a stage. Court and time stay with the slot. Started matches are locked. Online organisers edit on the original device under their account. Offline and older draws remain device-managed. This is a local editing guard. Devices do not synchronise private draws.
+- Run the six Node checks below. With Playwright and browser binaries installed, run `CHROME=/path/to/chromium node tests/mobile.cjs` and `node tests/iphone.cjs` separately with port 8791 free. Run `node tests/phone-flow.cjs /path/to/chromium` with the Python server on port 8787.
 
-Start [Start-Sideout-Club.cmd](Start-Sideout-Club.cmd) on the Windows PC (Node 24.2+ with node:sqlite, or Node 26). Keep the PC awake while testing shared features. Connect test phones to the same private Wi-Fi. Open the printed port 8791 address in Safari or Chrome. The Android build also uses the club service at its configured LAN address. If that PC address changes, use the printed URL in the browser. Browser and APK scorecards use separate storage.
+## Android
 
-- **Sign in.** Use a test mobile number with country code and a test-only password of at least 15 characters. Public player accounts are for adults; this local pilot uses HTTP and sends no SMS. No service address or publishing code is required in the app.
-- **Publish.** Open a scorecard, expand **Share score online**, select **Publish live score**, and share the spectator link. A spectator can read the score without signing in. The scorer can revoke the link using **Stop sharing**. If the scoring phone disconnects, continue scoring locally and reconnect to send the latest score.
-- **Follow.** From **Players**, find another public player and follow them. A player opens the published match and selects **I’m playing**. The scorer confirms participation from the sharing panel. The following feed then includes the match. Spectators can also follow individual matches or tournaments.
-- **Register teams.** Open tournament registration and create a room. Share the player invitation; players submit their names. The organiser approves registrations, assigns players to teams and selects **Use teams for fixtures**. Each team needs at least one player. Manual tournament setup on one phone is also available offline.
-- **Watch video.** Attach an existing YouTube Live link to a match. Open the link to watch on a connected device. The scorer keeps recording points if video stops.
-
-This pilot runs on your devices and private network. There is no public club service or app-store release. On iPhone use Safari for the local test; offline reopening of the web app requires a secure origin.
+Push to main to trigger the existing GitHub Actions build. Check that SIGNING_P12 and SIGNING_PASS match the previous signing key before installing an update. Download the Sideout-apk artifact. Publishing web assets alone does not update the installed APK.
 
 ## Developer checks
 
@@ -36,6 +34,7 @@ node tests/tournament.cjs
 node tests/profiles.cjs
 node tests/account.mjs
 node tests/club.mjs
+node tests/whatsapp.mjs
 ```
 
 The club integration test uses the real Worker request handlers and an isolated SQLite database. It exercises phone-account sessions, score publishing, follows, room registration, roster assignment, concurrent squad changes, revocation and sign-out.

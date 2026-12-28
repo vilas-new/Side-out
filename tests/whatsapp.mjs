@@ -1,0 +1,47 @@
+import {createHmac} from 'node:crypto';
+import assert from 'node:assert/strict';
+import worker from '../hosting/worker.mjs';
+import {database} from '../hosting/local-db.mjs';
+const env={DB:database(),WA_NUMBER:'919000000000',WA_PHONE_ID:'456',WA_VERIFY_TOKEN:'demo',WA_APP_SECRET:'local-test'};
+const hit=(path,args={})=>worker.fetch(new Request('https://test.invalid/api/'+path,args),env);
+const post=(path,data={},token='')=>hit('account/'+path,{method:'POST',body:JSON.stringify(data),headers:{Authorization:'Bearer '+token}});
+const check=proof=>post('wa-check',{proof});
+assert.equal((await hit('whatsapp?hub.mode=subscribe&hub.challenge=ok&hub.verify_token=demo')).status,200);
+assert.equal((await hit('whatsapp?hub.mode=subscribe&hub.verify_token=x')).status,403);
+assert.equal((await post('signup',{name:'Ana'})).status,403);
+assert.equal((await post('send-code')).status,404);
+assert.equal((await hit('social/register',{method:'POST',body:'{}'})).status,403);
+async function verify(){
+ const {url,proof}=await (await post('wa-start')).json();
+ const text=new URL(url).searchParams.get('text');
+ assert(!url.includes(proof));
+ const send=(id,secret)=> {
+  const body=JSON.stringify({object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{metadata:{phone_number_id:id},messages:[{from:'919123456789',type:'text',text:{body:text}}]}}]}]});
+  return hit('whatsapp',{method:'POST',body,headers:{'X-Hub-Signature-256':'sha256='+createHmac('sha256',secret).update(body).digest('hex')}});
+ };
+ assert.equal((await send('456','wrong')).status,403);
+ await send('999',env.WA_APP_SECRET);
+ assert.equal((await check(proof)).status,202);
+ await send('456',env.WA_APP_SECRET);
+ const result=await (await check(proof)).json();
+ await send('456',env.WA_APP_SECRET);
+ assert.equal((await check(proof)).status,401);
+ return result;
+}
+const ticket=await verify();
+const data={...ticket,name:'Ana',adult:true};
+const player=await (await post('complete',data)).json();
+assert(player.token);
+assert.equal((await post('complete',data)).status,401);
+assert.equal((await verify()).id,player.id);
+assert.equal((await post('resume',{},player.token)).status,200);
+const photo='photo/player/'+player.id;
+assert.equal((await hit(photo,{method:'PUT',body:'x'})).status,401);
+assert.equal((await hit(photo,{method:'PUT',body:'bad',headers:{Authorization:'Bearer '+player.token}})).status,400);
+await post('logout',{},player.token);
+assert.equal((await post('resume',{},player.token)).status,401);
+const {proof}=await (await post('wa-start')).json();
+await env.DB.prepare('UPDATE wa_pending SET expires=0').run();
+assert.equal((await check(proof)).status,401);
+env.DB.close();
+console.log('PASS WhatsApp callback signature, recipient, replay, expiry, login, logout, registration, upload access');

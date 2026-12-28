@@ -11,6 +11,7 @@ mkdirSync(state,{recursive:true});const codeFile=resolve(state,'publishing-code.
 if(!existsSync(codeFile))writeFileSync(codeFile,randomBytes(16).toString('hex'),{flag:'wx'});
 const env={
  DB:database(resolve(state,'club.sqlite')),PUBLISH_CODE:readFileSync(codeFile,'utf8').trim(),
+ MAIL_DEMO:process.env.MAIL_DEMO,MAIL_WEBHOOK_URL:process.env.MAIL_WEBHOOK_URL,MAIL_WEBHOOK_SECRET:process.env.MAIL_WEBHOOK_SECRET,
  TWILIO_ACCOUNT_SID:process.env.TWILIO_ACCOUNT_SID,
  TWILIO_AUTH_TOKEN:process.env.TWILIO_AUTH_TOKEN,
  TWILIO_VERIFY_SERVICE_SID:process.env.TWILIO_VERIFY_SERVICE_SID

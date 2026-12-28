@@ -22,7 +22,7 @@ async function refresh(){
  const s=await api('board?'+new URLSearchParams({mode,q:query,...(selected?{match:selected}:{}),...(tid?{tournament:tid}:{})}));if(serial!==generation||page!=='social')return;
  let html='';
  if(mode==='players'){
-  html=`<section class="card"><h2>Find players</h2><form id="find-players"><label>Name or player handle<input name="handle" value="${esc(query)}"></label><button>Search</button></form>${s.players.map(p=>`<div class="row"><div class="player-name"><b>${esc(p.name||p.handle)}</b><small>@${esc(p.handle)}${p.position?' · '+esc(p.position):''}</small></div>${p.id!==s.me?.id?followButton(s,'player',p.id):' · You'}</div>`).join('')||'<p>No matching profiles.</p>'}</section>`;
+  html=`<section class="card"><h2>Find players</h2><form id="find-players"><label>Name or email<input name="handle" value="${esc(query)}"></label><button class="primary">Search</button></form><h3>${query?'Results':'Following'}</h3>${s.players.map(p=>`<div class="row"><div class="player-name"><b>${esc(p.name)}</b><small>@${esc(p.handle)}</small></div>${followButton(s,'player',p.id)}</div>`).join('')||`<p>${!s.me?'Sign in to search for players.':query?'No player found. Try 3 or more letters, or the full email address.':'Search for people you know to follow them.'}</p>`}</section>`;
  }else{
   html=`<h2>${selected?'Match score':tid?'Tournament matches':mode==='feed'?'Your feed':'Discover matches'}</h2>`;
   for(const m of s.matches){

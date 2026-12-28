@@ -16,7 +16,7 @@ const player=(await social('register',{handle:'setter',adult:true},playerKey)).v
 const fan=(await social('register',{handle:'watcher',adult:true},fanKey)).value;
 const tour=hex(16),mid=hex(16),single=hex(16);
 const snapshot={rev:1,teams:['A','B'],points:[0,0],wins:[0,0],final:false,set:1,tournament:{id:tour,name:'Cup'}};
-const registered=await call('/api/account/signup','POST',{name:'Taylor',position:'Setter',adult:true,phone:'+12025550107',password:'Test match registration only'});
+const registered=await call('/api/account/signup','POST',{name:'Taylor',position:'Setter',adult:true,phone:'u0107@example.com',password:'Test match registration only'});
 assert.equal(registered.status,201);
 const session={'X-Player-Session':registered.value.token};
 const publish=(id,data,key=scorer)=>call('/api/m/'+id,'PUT',data,key,session);

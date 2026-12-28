@@ -160,7 +160,7 @@ const SideoutTournament = (() => {
   function drawDashboard(t) {
     const c=context(t);
     const tables=c.tables.map(({group,rows})=>'<section class="card"><h2>'+(group?'Group '+group+' standings':'Standings')+'</h2><div class="scroll"><table><tr><th>Team</th><th>Played</th><th>Wins</th><th>Pts</th><th>Sets</th><th>Rallies</th></tr>'+rows.map(s=>'<tr><td>'+esc(t.teams[s.seed].name)+'</td><td>'+s.played+'</td><td>'+s.won+'</td><td>'+s.points+'</td><td>'+s.setsFor+'–'+s.setsAgainst+'</td><td>'+s.for+'–'+s.against+'</td></tr>').join('')+'</table></div><p class="tag">Ranked by wins, match points, set ratio, rally ratio, then seed. A deciding-set win earns 2–1 match points in a multi-set match. Other wins earn 3–0.</p></section>').join('');
-    root.innerHTML='<section class="hero"><div class="eyebrow">'+esc(formats[t.format].toUpperCase())+'</div><h1>'+esc(t.name)+'</h1><p>'+(c.champion===null?t.teams.length+' teams':'Winner · '+esc(t.teams[c.champion].name))+'</p></section>'+button('All tournaments','open')+(window.SideoutLive?.tournamentControls(t.id)||'')+tables+'<section class="card" data-tid="'+t.id+'"><h2>Fixtures</h2>'+c.fs.map(f=>{
+    root.innerHTML='<section class="hero"><div class="eyebrow">'+esc(formats[t.format].toUpperCase())+'</div><h1>'+esc(t.name)+'</h1><p>'+(c.champion===null?t.teams.length+' teams':'Winner · '+esc(t.teams[c.champion].name))+'</p></section>'+button('All tournaments','open')+button('Delete tournament','delete',t.id,'danger')+(window.SideoutLive?.tournamentControls(t.id)||'')+tables+'<section class="card" data-tid="'+t.id+'"><h2>Fixtures</h2>'+c.fs.map(f=>{
       const r=c.results.get(f.id);
       const plan=t.locations?.[f.id]||{};
       const itinerary= [plan.court,(plan.time||'').replace('T',' ')].filter(Boolean).join(' · ');
@@ -196,6 +196,12 @@ const SideoutTournament = (() => {
       const value=b.dataset.value;
       switch(b.dataset.tour){
         case 'open':open(value);break;
+        case 'delete':
+          if(!confirm('Delete this tournament and all its matches?'))return;
+          window.SideoutLive?.forgetTournament(value);
+          removeMatches(games.filter(m=>m.tournamentId===value).map(m=>m.id));
+          localStorage.setItem(storageKey,JSON.stringify(all().filter(t=>t.id!==value)));
+          open();break;
         case 'new':draft=makeDraft();drawDraft();break;
         case 'quick':page='setup';render();break;
         case 'registration':window.SideoutRoom.open();break;

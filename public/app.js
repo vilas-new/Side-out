@@ -64,6 +64,10 @@ function createMatch(teams,rules,video='',context={}){
  id=m.id;page='game';published=false;render();sync();scrollTo(0,0);
  return m;
 }
+function removeMatches(ids){
+ games.filter(m=>ids.includes(m.id)).forEach(m=>window.SideoutLive?.remove(m));
+ games=games.filter(m=>!ids.includes(m.id));persist();id=games[0]?.id;
+}
 function watchURL(m){return location.origin+location.pathname+'?watch='+m.id;}
 function match(m,viewer=false){
  const r=replay(m), names=m.teams.map(t=>esc(t.name)),set=r.sets.length+(r.finished?0:1);
@@ -82,7 +86,7 @@ function match(m,viewer=false){
  html+=window.SideoutCourt?.report(m,r)||'';
  if(!viewer)html+=window.SideoutLive?.controls(m)||'';
  if(m.video&&validVideo(m.video))html+=`<a class="link" href="${esc(m.video)}" target="_blank" rel="noopener">Watch live on YouTube ↗</a>`;
- if(!viewer){html+=`<details><summary>${(onPhone||location.port!=='8787') ? 'Live video' : 'Share match &amp; live video'}</summary>${(onPhone||location.port!=='8787') ? '' : `<label>Spectator link<input readonly value="${esc(watchURL(m))}" onclick="this.select()"></label><span class="tag" id="sync"></span>` }<label>YouTube Live link<input type="url" id="video" value="${esc(m.video)}"></label>${btn('Save video link','video')}</details><div class="row">${r.finished?btn('Rematch with these teams','rematch','primary'):''}${btn('New match','new')}</div>${competitionMenu(m)}${library()}`;}
+ if(!viewer){html+=`<details><summary>${(onPhone||location.port!=='8787') ? 'Live video' : 'Share match &amp; live video'}</summary>${(onPhone||location.port!=='8787') ? '' : `<label>Spectator link<input readonly value="${esc(watchURL(m))}" onclick="this.select()"></label><span class="tag" id="sync"></span>` }<label>YouTube Live link<input type="url" id="video" value="${esc(m.video)}"></label>${btn('Save video link','video')}</details><div class="row">${r.finished?btn('Rematch with these teams','rematch','primary'):''}${btn('New match','new')}${btn('Delete match','remove','danger')}</div>${competitionMenu(m)}${library()}`;}
  root.innerHTML=html;if(!viewer)syncStatus();
 }
 function render(){pick=null;type=null;if(page==='setup')setup();else match(current());}
@@ -101,6 +105,11 @@ root.addEventListener('click',e=>{
  const a=e.target.closest('[data-act]')?.dataset.act;if(!a||view)return;
  const [action,value]=a.split(':');
  if(action==='auctions'){window.SideoutAuction?.open();return;}
+ if(action==='remove'){
+  if(window.SideoutTournament?.isMatchLocked(current()))return notice('A later tournament round has started.');
+  if(confirm('Delete this match? Its score and spectator link will be removed.')){removeMatches([id]);window.sideoutHome?window.sideoutHome():(page='setup',render());}
+  return;
+ }
  if(action==='rematch'){page='setup';setup(current());scrollTo(0,0);return;}
  if(action==='new'){page='setup';render();scrollTo(0,0);return;}
  if(action==='open'){page='game';id=value;published=false;render();sync();scrollTo(0,0);return;}

@@ -93,7 +93,13 @@ document.addEventListener('click',e=>{
         SideoutTournament.open(tid);
     }catch(err){notice(err.message);}
 });
-function resume(games){games.forEach(m=>{matches.set(m.id,m);if(read(linkKey)[m.id])update(m);});}
+function resume(games){
+    games.forEach(m=>{matches.set(m.id,m);if(read(linkKey)[m.id])update(m);});
+    // Retry removal of links whose match was deleted while offline.
+    Object.entries(read(linkKey)).forEach(([id,l])=>{if(l.closing&&!matches.has(id)){matches.set(id,{id,rev:0});update(matches.get(id));}});
+}
+function remove(m){const link=read(linkKey)[m.id];if(!link)return;link.closing=true;matches.set(m.id,m);saveLink(m.id,link);blocked.delete(m.id);update(m);}
+function forgetTournament(tid){const map=read(toursKey);delete map[tid];localStorage.setItem(toursKey,JSON.stringify(map));}
 document.addEventListener('click',async e=>{
     const b=e.target.closest('[data-live-action]');if(!b)return;
     const el=b.closest('[data-live]'),id=el.dataset.live,m=matches.get(id);
@@ -121,5 +127,5 @@ document.addEventListener('click',async e=>{
     }catch(err){if(err.name!=='AbortError')notice(err.message);}
 });
 setInterval(()=>{if(document.visibilityState==='visible')Object.keys(read(linkKey)).forEach(id=>{if(matches.has(id))update(matches.get(id));});},30000);
-window.SideoutLive={controls,update,resume,settings,newFixture,tournamentControls};
+window.SideoutLive={remove,forgetTournament,controls,update,resume,settings,newFixture,tournamentControls};
 })();

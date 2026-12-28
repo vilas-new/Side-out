@@ -12,7 +12,7 @@ async function post(action,data,key){
  }),{DB:db});
  return [response.status,await response.json()];
 }
-const params={phone:'+12025550101',password:'a local test passphrase',name:'Tess Lin',position:'Setter',adult:true};
+const params={phone:'u0101@example.com',password:'a local test passphrase',name:'Tess Lin',position:'Setter',adult:true};
 const [status,p]=await post('signup',params);
 assert.equal(status,201);assert.equal(p.name,'Tess Lin');assert(!('phone' in p));assert(!('password' in p));
 assert.equal((await post('signup',params))[0],409);
@@ -26,7 +26,7 @@ assert.equal((await post('profile',{name:'Tess L.',position:'Libero'},q.token))[
 await post('logout',{},q.token);assert(!await authenticatedPlayer(db,q.token));assert(await authenticatedPlayer(db,p.token));
 const legacy='a'.repeat(64),legacyId='b'.repeat(32);
 await db.prepare('INSERT INTO player VALUES(?,?,?)').bind(legacyId,'old_player',createHash('sha256').update(legacy).digest('hex')).run();
-const [,linked]=await post('signup',{...params,phone:'+12025550102'},legacy);assert.equal(linked.id,legacyId);
+const [,linked]=await post('signup',{...params,phone:'u0102@example.com'},legacy);assert.equal(linked.id,legacyId);
 await db.prepare("UPDATE player_session SET expires=0 WHERE player_id=?").bind(legacyId).run();assert(!await authenticatedPlayer(db,linked.token));
 assert.equal((await authenticatedPlayer(db,legacy)).id,legacyId);
 let denied=0;for(let i=0;i<11;i++)denied=(await post('login',{...params,password:'wrong'}))[0];

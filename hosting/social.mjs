@@ -24,12 +24,16 @@ export async function social(req,env){
     return reply((await query('SELECT p.id,p.handle,a.approved FROM appearances a JOIN player p ON p.id=a.player_id WHERE a.match_id=? ORDER BY p.handle',id).all()).results);
   }
   if(action==='board'){
-   const q=(url.searchParams.get('q')||'').slice(0,40).toLowerCase();
+   const q=(url.searchParams.get('q')||'').slice(0,254).toLowerCase();
    const mode=url.searchParams.get('mode'),user=person?.id||'';
    const mid=url.searchParams.get('match'),tid=url.searchParams.get('tournament');
    const rows=mid?await query('SELECT id,snapshot,changed FROM live_match WHERE id=? AND closed=0',mid).all():tid?await query("SELECT id,snapshot,changed FROM live_match WHERE closed=0 AND json_extract(snapshot,'$.tournament.id')=? ORDER BY changed DESC LIMIT 60",tid).all():mode==='feed'?await query(feedSQL,user).all():await db.prepare('SELECT id,snapshot,changed FROM live_match WHERE closed=0 ORDER BY changed DESC LIMIT 60').all();
    const follows=(await query('SELECT kind,target FROM follows WHERE user=? LIMIT 1000',user).all()).results;
-   const players=(await query("SELECT p.id,p.handle,COALESCE(a.name,p.handle) AS name,COALESCE(a.position,'') AS position FROM player p LEFT JOIN phone_account a ON a.player_id=p.id WHERE instr(p.handle,?1)>0 OR instr(lower(a.name),?1)>0 ORDER BY name,p.handle LIMIT 40",q).all()).results;
+   const phone=q.trim(); // email address is stored in the phone column
+   const cols="SELECT p.id,p.handle,COALESCE(a.name,p.handle) AS name FROM player p LEFT JOIN phone_account a ON a.player_id=p.id ";
+   const players=!person||mode!=='players'?[]:!q.trim()
+    ?(await query(cols+"WHERE p.id IN (SELECT target FROM follows WHERE user=? AND kind='player') ORDER BY name LIMIT 100",user).all()).results
+    :q.trim().length<3?[]:(await query(cols+"WHERE p.id!=?3 AND (a.phone=?2 OR instr(p.handle,?1)>0 OR instr(lower(a.name),?1)>0) ORDER BY name LIMIT 20",q.trim(),phone,user).all()).results;
    return reply({me:person||null,players,follows,matches:rows.results.map(r=>({id:r.id,changed:r.changed,...JSON.parse(r.snapshot)}))});
   }
  }

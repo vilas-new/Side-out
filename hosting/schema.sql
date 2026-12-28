@@ -36,3 +36,5 @@ CREATE INDEX IF NOT EXISTS phone_verification_expiry ON phone_verification(expir
 CREATE TABLE IF NOT EXISTS verified_password_player (
   player_id TEXT PRIMARY KEY REFERENCES player(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS email_code (email TEXT PRIMARY KEY, digest TEXT NOT NULL, expires INTEGER NOT NULL);

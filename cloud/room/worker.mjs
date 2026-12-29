@@ -4,23 +4,36 @@ class Fault extends Error { constructor(status,message){super(message);this.stat
 function need(ok,message,status=400){if(!ok)throw new Fault(status,message);}
 function label(value){need(typeof value==='string' && value.trim() && value.trim().length<=60,'Enter a name, up to 60 characters.');return value.trim();}
 function amount(value,min,max){need(Number.isSafeInteger(value)&&value>=min&&value<=max,'Number outside allowed range.');return value;}
-function visible(room,role){
-    return {title:room.title,cap:room.cap,role,teams:room.teams.map(({name},id)=>({id,name})),
-        players:room.players.filter(p=>role==='organiser'||p.team!==null).map(({id,name,state,team})=>({id,name,state:team!==null?'assigned':state,team}))};
+function visible(room,role,user){
+    const admin=role==='organiser';
+    const mine=user&&room.players.find(p=>p.account===user.id);
+    return {title:room.title,cap:room.cap,role,closed:!!room.closed,
+        mine:mine?{name:mine.name,state:mine.state,team:mine.team}:null,
+        teams:room.teams.map(({name},id)=>({id,name})),
+        players:room.players.filter(p=>admin||p.team!==null).map(({id,name,state,team,account})=>
+            ({id,name,state,team,...(admin?{account:account||null}:{})}))};
 }
-function update(room,action,data,role){
+function update(room,action,data,role,user){
     if(action==='register'){
-        need(room.players.length<150,'Registration is full.');
+        need(user,'Sign in to register.',401);
+        need(!room.closed,'Registration is closed.',409);
+        need(typeof data.device==='string'&&/^[a-f0-9]{32}$/.test(data.device),'Update the app to register.');
+        need(!room.players.some(p=>p.device===data.device),'This device already registered.',409);
+        need(!room.players.some(p=>p.account===user.id),'This account already registered.',409);
+        need(room.players.length<500 && room.players.filter(p=>!['removed','rejected'].includes(p.state)).length<192,'Registration is full.');
         const name=label(data.name);
-        need(!room.players.some(p=>p.name.toLowerCase()===name.toLowerCase()),'Name already registered. Add an initial if needed.');
-        room.players.push({id:newKey(),name,state:'pending',team:null});return;
+        need(!room.players.some(p=>!['removed','rejected'].includes(p.state)&&p.name.toLowerCase()===name.toLowerCase()),'Name already registered. Add an initial if needed.');
+        room.players.push({id:newKey(),account:user.id,device:data.device,name,state:'pending',team:null});return;
     }
     need(role==='organiser','Organiser access required.',403);
+    if(action==='close'||action==='reopen'){room.closed=action==='close';return;}
     const player=room.players.find(p=>p.id===data.player);
     if(action==='approve'||action==='reject'){
         need(player?.state==='pending','This registration changed.',409);
-        if(action==='approve')player.state='approved';
-        else room.players=room.players.filter(p=>p.id!==player.id);
+        player.state=action==='approve'?'approved':'rejected';
+    }else if(action==='remove'){
+        need(['assigned','approved'].includes(player?.state),'This registration changed.',409);
+        player.team=null;player.state='removed';
     }else if(action==='assign'){
         need(player && (player.state==='approved'||player.team!==null),'Approve the player before assigning a team.',409);
         const team=data.team===null?null:amount(data.team,0,room.teams.length-1);
@@ -63,7 +76,7 @@ export async function routeRooms(request,env){
             const names=data.teams.map(label);
             need(new Set(names.map(s=>s.toLowerCase())).size===names.length,'Team names must differ.');
             const id=newKey(),organiser=newKey();
-            const room={title,cap,players:[],organiser:await digest(organiser),teams:names.map(name=>({name}))};
+            const room={title,cap,owner:env.player.id,players:[],organiser:await digest(organiser),teams:names.map(name=>({name}))};
             await db.prepare('INSERT INTO rooms VALUES(?,0,?)').bind(id,JSON.stringify(room)).run();
             return reply(201,{id,organiser});
         }
@@ -74,11 +87,17 @@ export async function routeRooms(request,env){
         for(let attempt=0;attempt<5;attempt++){
             const row=await db.prepare('SELECT revision,state FROM rooms WHERE id=?').bind(match[1]).first();
             need(row,'Room not found.',404);
-            const room=JSON.parse(row.state),role=await roleOf(room,token);
-            if(request.method==='GET')return reply(200,visible(room,role));
-            update(room,data.action,data,role);
+            const room=JSON.parse(row.state),role=room.owner?(room.owner===env.player?.id&&token?await roleOf(room,token):'guest'):await roleOf(room,token);
+            if(request.method==='GET')return reply(200,visible(room,role,env.player));
+            if(data.action==='delete'){
+                need(role==='organiser','Organiser access required.',403);
+                const result=await db.prepare('DELETE FROM rooms WHERE id=? AND revision=?').bind(match[1],row.revision).run();
+                if(result.meta.changes)return reply(200,{deleted:true});
+                continue;
+            }
+            update(room,data.action,data,role,env.player);
             const saved=await db.prepare('UPDATE rooms SET state=?, revision=revision+1 WHERE id=? AND revision=?').bind(JSON.stringify(room),match[1],row.revision).run();
-            if(saved.meta.changes===1)return reply(200,visible(room,role));
+            if(saved.meta.changes===1)return reply(200,visible(room,role,env.player));
         }
         throw new Fault(409,'Room is busy. Refresh and try again.');
     }catch(e){return reply(e.status||500,{error:e.status?e.message:'Room service unavailable.'});}

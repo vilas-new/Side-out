@@ -1,9 +1,9 @@
 /* Match state is derived from the saved events so every action can be undone. */
 function replay(match) {
   const {teams, rules} = match;
-  const starters = () => teams.map(t => t.players.slice(0, 6).map((_, i) => i));
+  const starters = () => teams.map((t,i) => rules.starters?.[i]?.slice() || t.players.slice(0, 6).map((_, i) => i));
   const result = {
-    points:[0,0], wins:[0,0], order:[0,0], serve:rules.first, sets:[], finished:false,
+    points:[0,0], wins:[0,0], order:starters().map(row=>row[0]), serve:rules.first, sets:[], finished:false,
     stats:teams.map(t => t.players.map(() => ({Attack:0,Block:0,Ace:0,Error:0}))),
     lineups:starters(), timeouts:[0,0], substitutions:[0,0], liberos:[null,null],
     servicePoints:[0,0], receivePoints:[0,0], serveRallies:[0,0], longestRun:[0,0],
@@ -83,7 +83,7 @@ function replay(match) {
       result.finished=result.wins[w]>rules.best/2;
       if(result.finished)result.winner=w;
       else{
-        result.points=[0,0]; result.order=[0,0]; result.serve=(rules.first+set)%2;
+        result.points=[0,0]; result.order=starters().map(row=>row[0]); result.serve=(rules.first+set)%2;
         appearances.forEach(a=>a.clear());result.lineups=starters();result.timeouts=[0,0];result.substitutions=[0,0];result.liberos=[null,null];run=0;
       }
     }

@@ -25,20 +25,23 @@ function teamFields(label,side,saved,team){
  return `<section class="card"><h2>${label} side</h2>
  ${saved.length?`<label>Reuse a team<select data-roster="${side}"><option value="">New team</option>${options}</select></label>`:''}
  <label>Team name<input required maxlength="45" name="team${side}" value="${esc(team?.name||'')}" placeholder="${label} team"></label>
- <p class="sub">The first six names start in serving order.</p><div class="cols">${fields.slice(0,6).join('')}</div>
+ <button type="button" data-roster-me="${side}">Add me</button><p class="sub">The first six names start in serving order.</p><div class="cols">${fields.slice(0,6).join('')}</div>
  <details data-bench="${side}" ${players.length>6?'open':''}><summary>Bench players</summary><div class="cols">${fields.slice(6).join('')}</div></details></section>`;
 }
 
 function setup(previous){
  const saved=savedTeams();
  root.innerHTML=`<section class="hero"><div class="eyebrow">MATCH SETUP</div><h1>${previous?'Rematch':'Quick match'}</h1><p>${previous?'Review the teams and start the next match.':'Pick your sides and take the court.'}</p></section>${competitionMenu()}<form id="setup"><div class="cols teams">${['Home','Away'].map((label,i)=>teamFields(label,i,saved,previous?.teams[i])).join('')}</div><section class="card"><h2>Match rules</h2><div class="cols"><label>Match length<select name="best"><option value="1">One set</option><option value="3" selected>Best of 3</option><option value="5">Best of 5</option></select></label><label>Rotation<select name="rotate"><option value="yes">With rotation</option><option value="no">Without rotation</option></select></label><label>Points per set<input name="target" type="number" min="1" max="99" value="25" required></label><label>Deciding set points<input name="decider" type="number" min="1" max="99" value="15" required></label><label>First serve<select name="first"><option value="0">Home side</option><option value="1">Away side</option></select></label></div><p class="tag">Win by two. First serve alternates between sets.</p></section>${SideoutMedia.fields(previous)}<details><summary>Optional live video</summary><label>YouTube Live link<input name="video" type="url" placeholder="https://www.youtube.com/watch?v=…"></label></details><button class="primary wide">Start match</button></form>${library()}`;
+ const form=document.querySelector('#setup');
  if(previous){
-  const form=document.querySelector('#setup');
+  previous.teams.forEach((t,i)=>SideoutRoster.fillAssociations(form,i,t));
   for(const [name,val] of Object.entries(previous.rules)){
    const input=form.elements.namedItem(name);
    if(input)input.value=name==='rotate'?(val?'yes':'no'):val;
   }
+  SideoutDrafts.save(form);
  }
+ SideoutDrafts.restore(form);
 }
 
 function competitionMenu(m){
@@ -50,12 +53,11 @@ root.addEventListener('submit',e=>{
  if(e.target.id!=='setup')return;
  e.preventDefault();const f=new FormData(e.target),get=k=>String(f.get(k)||'').trim();
  const teams=[0,1].map(i=>SideoutRoster.collectRoster(e.target,i));
- const me=window.SideoutRosterIdentity?.();
- if(me&&!teams.some(t=>t.playerIds.includes(me.id)))for(const t of teams){const j=t.players.findIndex(p=>p.toLowerCase()===me.name.toLowerCase());if(j>=0){t.playerIds[j]=me.id;break;}}
+ if(!SideoutRoster.linkMe(teams))return;
  if(teams.some(t=>!t.name||!t.players.length||t.players.length>12)){notice('Enter a team name and 1–12 players per side.');return;}
  const video=get('video');if(video&&!validVideo(video)){notice('Enter an HTTPS YouTube link.');return;}
  const rules={best:+get('best'),target:+get('target'),decider:+get('decider'),rotate:get('rotate')==='yes',first:+get('first')};
- createMatch(teams,rules,video,{venue:get('venue'),banner:get('banner')});
+ if(createMatch(teams,rules,video,{venue:get('venue'),banner:get('banner')}))SideoutDrafts.drop('setup');
 });
 
 function createMatch(teams,rules,video='',context={}){
@@ -68,7 +70,9 @@ function createMatch(teams,rules,video='',context={}){
 }
 function removeMatches(ids){
  games.filter(m=>ids.includes(m.id)).forEach(m=>window.SideoutLive?.remove(m));
+ const tours=new Set(games.filter(m=>ids.includes(m.id)&&m.tournamentId).map(m=>m.tournamentId));
  games=games.filter(m=>!ids.includes(m.id));persist();id=games[0]?.id;
+ tours.forEach(tid=>window.SideoutLive?.syncDraw(tid));
 }
 function watchURL(m){return location.origin+location.pathname+'?watch='+m.id;}
 function match(m,viewer=false){
@@ -90,7 +94,12 @@ function match(m,viewer=false){
  if(!viewer)html+=window.SideoutLive?.controls(m)||'';
  if(m.video&&validVideo(m.video))html+=`<a class="link" href="${esc(m.video)}" target="_blank" rel="noopener">Watch live on YouTube ↗</a>`;
  if(!viewer){html+=`<details><summary>${(onPhone||location.port!=='8787') ? 'Live video' : 'Share match &amp; live video'}</summary>${(onPhone||location.port!=='8787') ? '' : `<label>Spectator link<input readonly value="${esc(watchURL(m))}" onclick="this.select()"></label><span class="tag" id="sync"></span>` }<label>YouTube Live link<input type="url" id="video" value="${esc(m.video)}"></label>${btn('Save video link','video')}</details><div class="row">${btn('New match','new')}${btn('Delete match','remove','danger')}</div>${competitionMenu(m)}${library()}`;}
- root.innerHTML=html;if(!viewer)syncStatus();
+ const panels=root.querySelector('[data-match-id]')?.dataset.matchId===m.id?
+  [...root.querySelectorAll('details[data-panel][open]')].map(d=>d.dataset.panel):[];
+ root.innerHTML=html;
+ root.querySelector('.board').dataset.matchId=m.id;
+ for(const d of root.querySelectorAll('details[data-panel]'))d.open=panels.includes(d.dataset.panel);
+ if(!viewer)syncStatus();
 }
 function render(){pick=null;type=null;if(page==='setup')setup();else match(current());}
 function syncStatus(){const el=document.querySelector('#sync');if(el)el.textContent=published?'Score shared on this network.':'Saved on this phone. Waiting to share.';}
@@ -101,6 +110,7 @@ function change(fn){const m=current(),n=replay(m).sets.length,count=m.events.len
 root.addEventListener('change',e=>{
  if(e.target.matches('[data-roster]')){
   const select=e.target, side=select.dataset.roster, team=select.value===''?null:savedTeams()[Number(select.value)];
+  SideoutRoster.fillAssociations(select.form,side,team);
   select.form.elements['team'+side].value=team?.name||'';
   select.form.querySelector('[data-bench="'+side+'"]').open=(team?.players.length||0)>6;
   for(let slot=0;slot<12;slot++)select.form.elements['player'+side+'_'+slot].value=team?.players[slot]||'';
@@ -117,7 +127,7 @@ root.addEventListener('click',e=>{
   return;
  }
  if(action==='summary'){shareResult();return;}
- if(action==='rematch'){page='setup';setup(current());scrollTo(0,0);return;}
+ if(action==='rematch'){if(SideoutDrafts.read('setup')&&!confirm('Replace your match draft with this rematch?'))return;page='setup';setup(current());scrollTo(0,0);return;}
  if(action==='new'){page='setup';render();scrollTo(0,0);return;}
  if(action==='open'){page='game';id=value;published=false;render();sync();scrollTo(0,0);return;}
  if(action==='video'){const v=document.querySelector('#video').value.trim();if(v&&!validVideo(v))return notice('Enter an HTTPS YouTube link.');change(m=>m.video=v);return;}
@@ -138,10 +148,10 @@ function shareResult(){
 async function sync(){
  const m=current();if(m&&!view)window.SideoutLive?.update(m);
  if(onPhone||location.port!=='8787'||!m||syncing||view)return;syncing=true;
- const rev=m.rev,{secret,...data}=m;
+ const rev=m.rev,{secret,...data}=m;data.teams=m.teams.map(({name,players})=>({name,players}));
  try{const res=await fetch('/api/'+m.id,{method:'PUT',headers:{'Content-Type':'application/json','X-Match-Key':secret},body:JSON.stringify(data)});published=res.ok&&id===m.id&&m.rev===rev;if(res.status===409)notice('A newer score exists. Use the original scoring phone.');}catch{published=false;}finally{syncing=false;syncStatus();}
 }
 async function watch(){try{const res=await fetch('/api/'+encodeURIComponent(view),{cache:'no-store'});if(!res.ok)throw Error();const data=await res.json();if(latest!==data.rev){match(data,true);latest=data.rev;}document.querySelector('#notice').textContent='';}catch{document.querySelector('#notice').textContent=latest?'Disconnected · showing last received score':'Waiting for the scorer to share this match…';}}
 if(!view){window.SideoutLive?.resume(games);window.addEventListener('online',()=>window.SideoutLive?.resume(games));}
-if(view){watch();setInterval(watch,3000);}else{render();sync();if(!onPhone)setInterval(()=>{if(!published)sync();},4000);window.addEventListener('storage',e=>{if(e.key===key){games=JSON.parse(e.newValue||'[]');if(current())render();}});}
+if(view){watch();setInterval(watch,3000);}else{render();sync();if(!onPhone)setInterval(()=>{if(!published)sync();},4000);window.addEventListener('storage',e=>{if(e.key===key){games=JSON.parse(e.newValue||'[]');if(page==='game'&&current())render();}});}
 if(!onPhone&&'serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/sw.js').catch(()=>{});

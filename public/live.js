@@ -16,7 +16,7 @@ function inner(id){
     const link=read(linkKey)[id];
     if(!link){
         if(!settings().host)return '<p>Online sharing is unavailable. Your match is saved on this phone.</p>';
-        return '<p>Publish your banner, location, team scores, tournament name and any attached video link.</p>'+button(window.SideoutAccount?.session()?.token?'Publish live score':'Sign in to publish','start');
+        return '<p>Publish your banner, location, team scores, tournament name and video link. Personal totals sync privately for you and confirmed players.</p>'+button(window.SideoutAccount?.session()?.token?'Publish live score':'Sign in to publish','start');
     }
     const label=messages.get(id)||(link.closing?'Removing the link when connected.':link.ack?'Score shared.':'Waiting to publish.');
     return `<p role="status">${escape(label)}</p>${!link.closing&&link.ack?`<label>Spectator link<input readonly value="${escape(link.host+'/m/'+link.id)}" onclick="this.select()"></label>${button('Share link','share')}`:''} <div class="row">${link.ack&&!link.closing?'<button type="button" data-checkins="'+escape(id)+'">Confirm players</button>':''}${button('Retry now','retry')}${blocked.has(id)?button('Sign in','signin'):''}${!link.closing?button('Stop sharing','stop'):''}</div>`;
@@ -28,7 +28,12 @@ function refresh(id){
 function snapshot(m){
     const r=replay(m);
     const t=m.tournamentId && JSON.parse(localStorage.getItem('sideout.tournaments.v1')||'[]').find(t=>t.id===m.tournamentId);
-    return {venue:m.venue||t?.venue||'',banner:!!SideoutMedia.cover(m),tournament:t?{id:t.id,name:t.name}:null,video:m.video||'',rev:m.rev,teams:m.teams.map(t=>t.name),points:r.points,wins:r.wins,final:r.finished,set:r.sets.length+(r.finished?0:1)};
+    const slots={};
+    r.stats.forEach((team,i)=>team.forEach((s,j)=>slots[i*12+j]={sets:r.setsPlayed[i][j],points:s.Attack+s.Ace+s.Block}));
+    const player=window.SideoutAccount?.session()?.id;
+    const side=player?m.teams.findIndex(t=>t.playerIds?.includes(player)):-1;
+    const selfSlot=side<0?null:side*12+m.teams[side].playerIds.indexOf(player);
+    return {slots,selfSlot,venue:m.venue||t?.venue||'',banner:!!SideoutMedia.cover(m),tournament:t?{id:t.id,name:t.name}:null,video:m.video||'',rev:m.rev,teams:m.teams.map(t=>t.name),points:r.points,wins:r.wins,final:r.finished,set:r.sets.length+(r.finished?0:1)};
 }
 function saveLink(id,value){
     const all=read(linkKey);
@@ -37,6 +42,7 @@ function saveLink(id,value){
 }
 async function update(m){
     matches.set(m.id,m);
+    if(m.tournamentId)syncDraw(m.tournamentId);
     const id=m.id,link=read(linkKey)[id];
     if(!link || busy.has(id)||blocked.has(id)||(!link.closing&&link.ack>=m.rev))return;
     busy.add(id);
@@ -68,14 +74,54 @@ async function update(m){
     }
 }
 const toursKey='sideout.live-tournaments.v1';
+// Keep one pending revision per tournament. Retry edits and removals after reconnect.
+const queueKey='sideout.draw-queue.v1',sending=new Set(),last=new Map();
+function syncDraw(tid,remove=false){
+    const host=read(toursKey)[tid],account=window.SideoutAccount?.session();
+    if(!remove&&!host)return;
+    const t=JSON.parse(localStorage.getItem('sideout.tournaments.v1')||'[]').find(x=>x.id===tid);
+    if(!remove&&!t)return;
+    const pending=read(queueKey),previous=pending[tid];
+    const owner=t?.organiser||previous?.owner||account?.id;
+    const draw=remove?null:SideoutTournament.shareData(t);
+    const json=JSON.stringify(draw);
+    if(!previous&&last.get(tid)===json)return;
+    if(!previous||JSON.stringify(previous.draw)!==json){
+        pending[tid]={host:host||previous?.host||settings().host,owner,rev:Math.max(Date.now(),(previous?.rev||0)+1),draw};
+        try{localStorage.setItem(queueKey,JSON.stringify(pending));}
+        catch{return notice('Could not queue the public draw. Check storage.');}
+    }
+    sendDraw(tid);
+}
+async function sendDraw(tid){
+    const item=read(queueKey)[tid],a=window.SideoutAccount?.session();
+    if(!item||sending.has(tid)||!a||item.host!==settings().host||item.owner&&item.owner!==a.id)return;
+    sending.add(tid);
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),12000);
+    try{
+        const res=await fetch(item.host+'/api/social/draw',{method:'POST',headers:{Authorization:'Bearer '+a.token,'Content-Type':'application/json'},body:JSON.stringify({id:tid,rev:item.rev,draw:item.draw}),signal:abort.signal});
+        if(!res.ok){notice('Draw update pending. Check the organiser account and connection.');return;}
+        const pending=read(queueKey);
+        if(pending[tid]?.rev===item.rev){
+            last.set(tid,JSON.stringify(item.draw));delete pending[tid];localStorage.setItem(queueKey,JSON.stringify(pending));
+        }
+    }catch{notice('Draw update saved for retry.');}
+    finally{
+        clearTimeout(timer);sending.delete(tid);
+        const next=read(queueKey)[tid];if(next&&next.rev!==item.rev)sendDraw(tid);
+    }
+}
+function retryDraws(){Object.keys(read(queueKey)).forEach(sendDraw);}
+window.addEventListener('online',retryDraws);
+setInterval(retryDraws,30000);
 function tournamentControls(tid){
     const enabled=!!read(toursKey)[tid];
-    return '<details><summary>Tournament live scores</summary><p>Publish the banner, location and team scores for every fixture started in this tournament. Followers can see each match as it starts.</p><button type="button" data-publish-tour="'+escape(tid)+'">'+(enabled?'Stop tournament sharing':'Share tournament scores')+'</button></details>';
+    return '<details><summary>Tournament live scores</summary><p>Publish the banner, location and team scores for every fixture started in this tournament. Followers can see the fixture list, courts, times and standings before the first serve. Confirm check-ins to share individual totals with those players.</p><button type="button" data-publish-tour="'+escape(tid)+'">'+(enabled?'Stop tournament sharing':'Share tournament scores')+'</button></details>';
 }
 function newFixture(m){
     const host=read(toursKey)[m.tournamentId];
     if(!host||read(linkKey)[m.id])return;
-    saveLink(m.id,{host,id:rand(16),token:rand(32),ack:0,closing:false});
+    saveLink(m.id,{host,id:rand(16),token:rand(32),ack:0,slots:true,closing:false});
     update(m);
 }
 document.addEventListener('click',e=>{
@@ -84,7 +130,7 @@ document.addEventListener('click',e=>{
     try{
         if(map[tid]){
             if(!confirm('Remove the published links for this tournament and stop sharing new fixtures?'))return;
-            delete map[tid];localStorage.setItem(toursKey,JSON.stringify(map));
+            syncDraw(tid,true);delete map[tid];localStorage.setItem(toursKey,JSON.stringify(map));
             for(const m of games.filter(m=>m.tournamentId===tid)){
                 const link=read(linkKey)[m.id];if(link){link.closing=true;saveLink(m.id,link);blocked.delete(m.id);update(m);}
             }
@@ -97,12 +143,24 @@ document.addEventListener('click',e=>{
     }catch(err){notice(err.message);}
 });
 function resume(games){
+    // Upgrade old public scores once so existing confirmations can be mapped to a slot.
+    const links=read(linkKey);let dirty=false;
+    for(const m of games){
+        const l=links[m.id];
+        if(l&&!l.closing&&!l.slots){
+            m.rev++;
+            l.slots=true;dirty=true;
+        }
+    }
+    if(dirty&&persist())localStorage.setItem(linkKey,JSON.stringify(links));
+    retryDraws();
+    Object.keys(read(toursKey)).forEach(tid=>syncDraw(tid));
     games.forEach(m=>{matches.set(m.id,m);if(read(linkKey)[m.id])update(m);});
     // Retry removal of links whose match was deleted while offline.
     Object.entries(read(linkKey)).forEach(([id,l])=>{if(l.closing&&!matches.has(id)){matches.set(id,{id,rev:0});update(matches.get(id));}});
 }
 function remove(m){const link=read(linkKey)[m.id];if(!link)return;link.closing=true;matches.set(m.id,m);saveLink(m.id,link);blocked.delete(m.id);update(m);}
-function forgetTournament(tid){const map=read(toursKey);delete map[tid];localStorage.setItem(toursKey,JSON.stringify(map));}
+function forgetTournament(tid){const map=read(toursKey);if(map[tid])syncDraw(tid,true);delete map[tid];localStorage.setItem(toursKey,JSON.stringify(map));}
 document.addEventListener('click',async e=>{
     const b=e.target.closest('[data-live-action]');if(!b)return;
     const el=b.closest('[data-live]'),id=el.dataset.live,m=matches.get(id);
@@ -114,7 +172,7 @@ document.addEventListener('click',async e=>{
             if(link)return;
             if(!canPublish())return;
             const {host}=settings();
-            saveLink(id,{host,id:rand(16),token:rand(32),ack:0,closing:false});
+            saveLink(id,{host,id:rand(16),token:rand(32),ack:0,slots:true,closing:false});
         }else if(!link)return;
         else if(action==='share'){
             const url=link.host+'/m/'+link.id;
@@ -130,5 +188,5 @@ document.addEventListener('click',async e=>{
     }catch(err){if(err.name!=='AbortError')notice(err.message);}
 });
 setInterval(()=>{if(document.visibilityState==='visible')Object.keys(read(linkKey)).forEach(id=>{if(matches.has(id))update(matches.get(id));});},30000);
-window.SideoutLive={remove,forgetTournament,controls,update,resume,settings,newFixture,tournamentControls};
+window.SideoutLive={syncDraw,retryDraws,remove,forgetTournament,controls,update,resume,settings,newFixture,tournamentControls};
 })();

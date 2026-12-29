@@ -19,22 +19,35 @@ async function refresh(){
  const serial=++generation,out=document.querySelector('#social-content');if(!out)return;
  if(!activeHost){out.textContent='Live scores are offline. Your saved matches are available on this phone.';return;}
  try{
- const s=await api('board?'+new URLSearchParams({mode,q:query,...(selected?{match:selected}:{}),...(tid?{tournament:tid}:{})}));if(serial!==generation||page!=='social')return;
+ const phone=mode==='players'&&/^[+0-9 ()-]+$/.test(query)&&/\d/.test(query);
+ const s=await api('board?'+new URLSearchParams({mode,q:mode==='players'&&!phone?query:'',...(selected?{match:selected}:{}),...(tid?{tournament:tid}:{})}));if(serial!==generation||page!=='social')return;
+ if(phone&&s.me){
+  s.players=(await api('number',{number:query})).players;
+  if(serial!==generation||page!=='social')return;
+ }
  let html='';
  if(mode==='players'){
-  html=`<section class="card"><h2>Find players</h2><form id="find-players"><label>Name or handle<input name="handle" value="${esc(query)}"></label><button class="primary">Search</button></form><h3>${query?'Results':'Following'}</h3>${s.players.map(p=>`<div class="row">${p.photo?`<img class="portrait" src="${esc(host())}/api/photo/player/${esc(p.id)}" alt="">`:""}<div class="player-name"><b>${esc(p.name)}</b><small>@${esc(p.handle)}</small></div>${followButton(s,'player',p.id)}</div>`).join('')||`<p>${!s.me?'Sign in to search for players.':query?'No player found. Try 3 or more letters.':'Search for people you know to follow them.'}</p>`}</section>`;
+  html=`<section class="card"><h2>Find players</h2><form id="find-players"><label>Name, handle or full mobile number<input name="handle" value="${esc(query)}"></label><p class="tag">Use 3+ letters, an Indian mobile number or a full international number. Number search is opt-in under Me.</p><button class="primary">Search</button></form><h3>${query?'Results':'Following'}</h3>${s.players.map(p=>`<div class="row">${p.photo?`<img class="portrait" src="${esc(host())}/api/photo/player/${esc(p.id)}" alt="">`:""}<div class="player-name"><b>${esc(p.name)}</b><small>@${esc(p.handle)}</small></div>${followButton(s,'player',p.id)}</div>`).join('')||`<p>${!s.me?'Sign in to search for players.':query?'No matching player found.':'Search for people you know to follow them.'}</p>`}</section>`;
  }else{
   html=`<h2>${selected?'Match score':tid?'Tournament matches':mode==='feed'?'Your feed':'Discover matches'}</h2>`;
+  for(const d of s.draws||[]){
+   if(tid)html+=followButton(s,'tournament',d.id)+SideoutTournament.publicView(d);
+   else html+='<div class="log">'+button(d.name+' · Fixtures & standings','tournament','data-target="'+esc(d.id)+'"')+'</div>';
+  }
   for(const m of s.matches){
    const name=m.teams.join(' vs '),t=m.tournament;
-   html+=`<section class="card">${SideoutMedia.show(m,true)}<small>${m.final?'FINAL':'LIVE · SET '+m.set}</small><h2>${esc(name)}</h2><div class="mini-score">${m.points.join(' – ')}</div><p>Sets ${m.wins.join(' – ')} · Updated ${esc(new Date(m.changed).toLocaleTimeString())}</p>${t?`<p>${button(t.name,'tournament',`data-target="${t.id}"`)} ${followButton(s,'tournament',t.id)}</p>`:''}<div class="row">${followButton(s,'match',m.id)} ${selected?'':button('View score','match',`data-target="${m.id}"`)}${m.video&&validVideo(m.video)?`<a class="link" target="_blank" rel="noopener" href="${esc(m.video)}">Watch live</a>`:''}</div>${selected&&s.me?`<p>Confirm your participation with the scorer to appear in your player network’s feed.</p><div class="row">${button('I’m playing','join')}${button('Remove my check-in','leave')}</div>`:''}</section>`;
+   html+=`<section class="card">${SideoutMedia.show(m,true)}<small>${m.final?'FINAL':'LIVE · SET '+m.set}</small><h2>${esc(name)}</h2><div class="mini-score">${m.points.join(' – ')}</div><p>Sets ${m.wins.join(' – ')} · Updated ${esc(new Date(m.changed).toLocaleTimeString())}</p>${t?`<p>${button(t.name,'tournament',`data-target="${t.id}"`)} ${followButton(s,'tournament',t.id)}</p>`:''}<div class="row">${followButton(s,'match',m.id)} ${selected?'':button('View score','match',`data-target="${m.id}"`)}${m.video&&validVideo(m.video)?`<a class="link" target="_blank" rel="noopener" href="${esc(m.video)}">Watch live</a>`:''}</div>${selected&&s.me?`<p>Check in and ask the scorer to confirm your lineup slot for stats in Me and activity in your player network.</p><div class="row">${button('I’m playing','join')}${button('Remove my check-in','leave')}</div>`:''}</section>`;
   }
-  if(!s.matches.length)html+=`<p class="card">${mode==='feed'?'Follow players, matches or tournaments in Discover. Matches with confirmed players in your network appear here.':'No published matches here yet.'}</p>`;
+  if(!s.matches.length&&!s.draws?.length)html+=`<p class="card">${mode==='feed'?'Follow players, matches or tournaments in Discover. Matches with confirmed players in your network appear here.':'No published matches here yet.'}</p>`;
  }
- if(out.innerHTML!==html)out.innerHTML=html;
+ if(out.innerHTML!==html){
+  const scroll=[...out.querySelectorAll('.draw-grid,.scroll')].map(el=>el.scrollLeft);
+  out.innerHTML=html;
+  out.querySelectorAll('.draw-grid,.scroll').forEach((el,i)=>el.scrollLeft=scroll[i]||0);
+ }
  }catch(e){if(serial===generation&&page==='social'){if(!out.children.length)out.textContent='Live scores are temporarily unavailable. Try again when connected.';else notice('Live updates paused. Reconnecting…');}}
 }
-document.addEventListener('submit',e=>{if(e.target.id==='find-players'){e.preventDefault();query=new FormData(e.target).get('handle');refresh();}});
+document.addEventListener('submit',e=>{if(e.target.id==='find-players'){e.preventDefault();query=new FormData(e.target).get('handle').trim();if(!session()){SideoutAccount.open();return;}refresh();}});
 document.addEventListener('click',async e=>{
  const approvals=e.target.closest('[data-checkins]');
  if(approvals){try{
@@ -44,7 +57,38 @@ document.addEventListener('click',async e=>{
  container.querySelector('.requests')?.remove();
  const list=document.createElement('div');list.className='requests';container.append(list);
  if(!rows.length)list.textContent='No player check-ins yet.';
- for(const p of rows){const b=document.createElement('button');b.textContent=(p.approved?'Remove confirmation for @':'Confirm @')+p.handle;b.onclick=async()=>{try{await api('approve',{match:link.id,player:p.id,approved:!p.approved},link.token,link.host);notice('Participation updated.');b.remove();}catch(err){notice(err.message);}};list.append(b);}
+ const m=games.find(game=>game.id===approvals.dataset.checkins);
+ if(!m||!link.ack)return;
+ const slots=m.teams.flatMap((team,i)=>team.players.map((name,j)=>({name,id:team.playerIds?.[j],slot:i*12+j,label:team.name+' · #'+(j+1)+' '+name})));
+ for(const p of rows){
+  const group=document.createElement('div'),select=document.createElement('select');
+  group.className='log';list.append(group);
+  const confirmed=p.approved&&p.slot!=null;
+  if(!confirmed){
+   select.setAttribute('aria-label','Lineup player for @'+p.handle);
+   select.add(new Option('Choose lineup player',''));
+   const choices=slots.filter(x=>!rows.some(r=>r.slot===x.slot)&&(!x.id||x.id===p.id||x.id.startsWith('local:')));
+   for(const x of choices)select.add(new Option(x.label,x.slot));
+   const matches=choices.filter(x=>x.name.trim().toLowerCase()===p.name?.trim().toLowerCase());
+   const best=choices.find(x=>x.id===p.id)||(matches.length===1?matches[0]:null);
+   if(best)select.value=String(best.slot);
+   group.append(select);
+  }else group.append(document.createTextNode(slots.find(x=>x.slot===p.slot)?.label||'Confirmed'));
+  function action(label,approve){
+   const b=document.createElement('button');b.textContent=label+' @'+p.handle;
+   b.onclick=async()=>{
+    if(approve&&select.value==='')return notice('Choose the player on the scorecard first.');
+    b.disabled=true;
+    try{
+     await api('approve',{match:link.id,player:p.id,approved:approve,slot:approve?+select.value:null},link.token,link.host);
+     notice('Participation updated.');approvals.click();
+    }catch(err){notice(err.message);b.disabled=false;}
+   };group.append(b);
+  }
+  if(!confirmed)action('Confirm',true);
+  if(p.approved)action('Remove confirmation for',false);
+ }
+
  }catch(err){notice(err.message);}return;}
  const b=e.target.closest('[data-social]');if(!b)return;const a=b.dataset.social,acct=session();
  try{
@@ -58,5 +102,5 @@ document.addEventListener('click',async e=>{
  }catch(err){notice(err.message);}
 });
 setInterval(()=>{if(page==='social'&&mode!=='players'&&!document.hidden)refresh();},7000);
-window.SideoutSocial={open};
+window.SideoutSocial={open,resume:()=>open(selected,tid,mode),privateRequest:(path,body)=>api(path,body,session()?.token,host())};
 })();

@@ -5,7 +5,7 @@ import {social} from './social.mjs';
 import {routeRooms} from '../cloud/room/worker.mjs';
 const cors = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Publish-Code, X-Player-Session','Access-Control-Allow-Methods':'PUT, DELETE, OPTIONS','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow'};
 function response(status,message,headers={}){return new Response(message,{status,headers:{...cors,...headers}});}
-function validate(x){
+function validate(x,player){
     const pair=(v,ok)=>Array.isArray(v)&&v.length===2&&v.every(ok);
     const score=v=>Number.isInteger(v)&&v>=0&&v<100000;
     if(!x || !Number.isSafeInteger(x.rev)||x.rev<1 || !pair(x.teams,n=>typeof n==='string' && n.trim().length>0 && n.length<=64) ||
@@ -14,7 +14,17 @@ function validate(x){
     const tournament=t && /^[a-f0-9]{32}$/.test(t.id) && typeof t.name==='string'?{id:t.id,name:t.name.slice(0,80)}:null;
     let video='';
     try {const u=new URL(x.video);if(u.protocol==='https:'&&['youtube.com','www.youtube.com','m.youtube.com','youtu.be'].includes(u.hostname))video=u.href.slice(0,500);}catch{}
-    return {venue:typeof x.venue==="string"?x.venue.trim().slice(0,140):"",banner:x.banner===true,tournament,video,rev:x.rev,teams:x.teams,points:x.points,wins:x.wins,final:x.final,set:x.set};
+    // Anonymous slot numbers only. Never return these rows in the public feed.
+    const slots={};
+    if(x.slots!==undefined){
+        if(!x.slots||typeof x.slots!=='object'||Array.isArray(x.slots))return null;
+        for(const [key,value] of Object.entries(x.slots)){
+            if(!/^(?:[0-9]|1[0-9]|2[0-3])$/.test(key)||!value||!score(value.points)||!score(value.sets)||value.sets>5)return null;
+            slots[key]={points:value.points,sets:value.sets};
+        }
+    }
+    const scorer=player&&Number.isInteger(x.selfSlot)&&slots[x.selfSlot]?{id:player.id,slot:x.selfSlot}:null;
+    return {scorer,slots,venue:typeof x.venue==="string"?x.venue.trim().slice(0,140):"",banner:x.banner===true,tournament,video,rev:x.rev,teams:x.teams,points:x.points,wins:x.wins,final:x.final,set:x.set};
 }
 const escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function page(s,at,id){
@@ -24,15 +34,15 @@ const write=`INSERT INTO live_match(id,owner,rev,snapshot,changed,closed)
     SELECT ?1,?2,?3,?4,?5,?6 WHERE ?7=1 OR EXISTS(SELECT 1 FROM live_match WHERE id=?1 AND owner=?2)
     ON CONFLICT(id) DO UPDATE SET rev=excluded.rev,snapshot=excluded.snapshot,changed=excluded.changed,closed=excluded.closed
     WHERE owner=excluded.owner AND closed=0 AND (excluded.closed=1 OR excluded.rev>rev)`;
-async function handle(req,env){
+async function handle(req,env,ctx){
     const url=new URL(req.url);
     const photo=url.pathname.match(/^\/api\/photo\/(player|match)\/([a-f0-9]{32})$/);
     if(photo)return photos(req,env.DB,photo[1],photo[2]);
     if(url.pathname==='/api/whatsapp')return webhook(req,env);
-    if(url.pathname.startsWith('/api/account/'))return account(req,env);
+    if(url.pathname.startsWith('/api/account/'))return account(req,{...env,defer:ctx?.waitUntil?.bind(ctx)});
     if(url.pathname.startsWith('/api/social/'))return social(req,env);
     if(url.pathname.startsWith('/rooms')){
-        const player=req.method==='POST'&&url.pathname==='/rooms'&&await authenticatedPlayer(env.DB,req.headers.get('X-Player-Session'));
+        const player=await authenticatedPlayer(env.DB,req.headers.get('X-Player-Session'));
         return routeRooms(req,{...env,ROOM_DB:env.DB,player});
     }
     const route=url.pathname.match(/^\/(m|api\/m)\/([a-f0-9]{32})$/);
@@ -49,14 +59,15 @@ async function handle(req,env){
     if(!token)return response(403,'Missing scorer key');
     const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token[1]));
     const owner=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
-    const allowed=(!!env.PUBLISH_CODE && req.headers.get('X-Publish-Code')===env.PUBLISH_CODE) || !!await authenticatedPlayer(env.DB,req.headers.get('X-Player-Session'));
+    const player=await authenticatedPlayer(env.DB,req.headers.get('X-Player-Session'));
+    const allowed=(!!env.PUBLISH_CODE && req.headers.get('X-Publish-Code')===env.PUBLISH_CODE) || !!player;
     const closed=req.method==='DELETE';
     let snapshot=null, rev=0;
     if(!closed){
         const length=req.headers.get('Content-Length');
-        if(Number(length)>3072)return response(413,'Invalid snapshot size');
+        if(Number(length)>8192)return response(413,'Invalid snapshot size');
         let item;
-        try{const raw=await req.text();if(raw.length<=3072)item=validate(JSON.parse(raw));}catch{}
+        try{const raw=await req.text();if(raw.length<=8192)item=validate(JSON.parse(raw),player);}catch{}
         if(!item)return response(400,'Invalid score');
         snapshot=JSON.stringify(item);rev=item.rev;
     }

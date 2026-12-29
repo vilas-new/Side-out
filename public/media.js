@@ -41,6 +41,7 @@ const SideoutMedia=(()=>{
   const img=box.querySelector('img');img.hidden=!value;
   if(value)img.src=value;else img.removeAttribute('src');
   box.querySelector('button').hidden=!value;
+  box.querySelector('input[type=hidden]').dispatchEvent(new Event('input',{bubbles:true}));
  }
  document.addEventListener('change',async e=>{
   const input=e.target;if(!input.matches('[data-photo]')||!input.files.length)return;

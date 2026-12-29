@@ -1,4 +1,4 @@
-import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
+import {createHash,randomBytes,randomInt,createHmac,timingSafeEqual} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 import {configured,begin,consume} from './whatsapp.mjs';
 
@@ -20,7 +20,7 @@ export async function authenticatedPlayer(db,token){
    sha(token),sha(token),now()).first();
 }
 
-async function withinLimit(db,key,limit){
+export async function withinLimit(db,key,limit){
  const time=now(),expires=time+900;
  const attempt=await query(db,`INSERT INTO login_limit(bucket,expires,attempts) VALUES(?,?,1)
    ON CONFLICT(bucket) DO UPDATE SET attempts=CASE WHEN expires<=? THEN 1 ELSE attempts+1 END,
@@ -59,11 +59,38 @@ async function createAccount(db,phone,name,position){
  return reply(await session(db,{id,handle,name,position}),201);
 }
 
+const recoveryEnabled=env=>!!(env.RESEND_API_KEY&&env.RESET_FROM);
+async function recovery(req,env,action,data){
+ if(!recoveryEnabled(env))return reply({error:'Email recovery is not configured.'},503);
+ const db=env.DB,email=phoneOf(data),ip=req.headers.get('cf-connecting-ip')||'local';
+ if(!validPhone(email))return reply({error:'Enter a valid email address.'},400);
+ if(!await withinLimit(db,'recover-ip:'+ip,25)||!await withinLimit(db,action+':'+email,action==='forgot'?3:6))return retryLater();
+ const digest=code=>createHmac('sha256',env.RESEND_API_KEY).update('sideout-reset:'+email+':'+code).digest('hex');
+ if(action==='forgot'){
+  const code=String(randomInt(10000000,100000000));
+  const send=async()=>{
+   const row=await query(db,"SELECT player_id FROM phone_account WHERE phone=? AND password_scrypt_v1<>''",email).first();
+   if(!row)return;
+   await query(db,'INSERT OR REPLACE INTO recovery_code VALUES(?,?,?)',row.player_id,digest(code),now()+600).run();
+   const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json'},
+    body:JSON.stringify({from:env.RESET_FROM,to:[email],subject:'Sideout password reset',text:'Your Sideout reset code is '+code+'. It expires in 10 minutes. Do not share it. Ignore this email if you did not request a reset.'})});
+   if(!res.ok)console.error('Recovery email failed',res.status);
+  };
+  if(env.defer)env.defer(send());else await send();
+  return reply({sent:true});
+ }
+ if(!/^\d{8}$/.test(data.code)||!validKey(data.password))return expired();
+ const salt=randomKey(),verifier=(await derive(data.password,salt)).toString('hex');
+ const saved=await query(db,`UPDATE phone_account SET salt=?,password_scrypt_v1=? WHERE phone=? AND player_id IN
+  (SELECT player_id FROM recovery_code WHERE digest=? AND expires>?)`,salt,verifier,email,digest(data.code),now()).run();
+ return saved.meta.changes?reply({saved:true}):expired();
+}
+
 export async function account(req,env){
  const action=new URL(req.url).pathname.split('/').pop(),db=env.DB;
  if(req.method==='OPTIONS')return reply(null,204);
- if(req.method!=='POST'||!['options','wa-start','wa-check','resume','complete','signup','login','profile','logout'].includes(action))return reply({error:'Unknown account operation.'},404);
- if(action==='options')return reply({whatsapp:configured(env)});
+ if(req.method!=='POST'||!['options','wa-start','wa-check','resume','complete','signup','forgot','reset','login','profile','logout'].includes(action))return reply({error:'Unknown account operation.'},404);
+ if(action==='options')return reply({whatsapp:configured(env),recovery:recoveryEnabled(env)});
  const key=bearer(req);
  if(action==='logout'){
   if(validKey(key))await query(db,'DELETE FROM player_session WHERE digest=?',sha(key)).run();
@@ -75,6 +102,7 @@ export async function account(req,env){
  while(true){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>4096){await reader.cancel();return reply({error:'Request too large.'},413);}chunks.push(value);}
  let data;try{data=JSON.parse(Buffer.concat(chunks).toString());}catch{}
  if(!data||typeof data!=='object'||Array.isArray(data))return reply({error:'Invalid account details.'},400);
+ if(['forgot','reset'].includes(action))return recovery(req,env,action,data);
  if(action==='resume'){
   const p=await authenticatedPlayer(db,key);
   if(!p)return expired();

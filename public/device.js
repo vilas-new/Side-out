@@ -1,5 +1,3 @@
-// Enables accounts, rooms and live scores when served by the club server or used in the APK.
-window.SideoutService={base:()=>location.hostname==='appassets.androidplatform.net'?'https://sideout-live.vilas-sideout.workers.dev':(location.port==='8791'||location.hostname.endsWith('-8791.app.github.dev')||location.hostname.endsWith('.workers.dev'))?location.origin:''};
 savedTeams=()=>SideoutTeams.saved(); // match setup and tournaments also see "My teams"
 
 const tabs=document.querySelector('#tabs'),avatar=document.querySelector('#avatar');
@@ -19,7 +17,7 @@ tabs.innerHTML=[['home','Home'],['matches','Matches'],['start','Start'],['tours'
 let filter='live';
 
 function setNav(){
- const hide=!!view||page==='welcome';tabs.hidden=avatar.hidden=hide;
+ const hide=!!view||(page==='welcome'&&!SideoutAccount.canReturn());tabs.hidden=avatar.hidden=hide;
  avatar.textContent=(SideoutAccount.card()?.name||'P')[0].toUpperCase();
  const photo=SideoutMedia.safe(SideoutAccount.card()?.photo);
  if(photo)avatar.innerHTML='<img class="portrait" alt="" src="'+esc(photo)+'">';
@@ -27,7 +25,7 @@ function setNav(){
  tabs.querySelectorAll('button').forEach(b=>b.dataset.tab===now?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
 }
 new MutationObserver(setNav).observe(root,{childList:true});
-avatar.addEventListener('click',()=>SideoutAccount.me());
+avatar.addEventListener('click',()=>{if(page==='welcome')SideoutAccount.cancel();SideoutAccount.me();});
 
 function card(m){
  const r=replay(m),set=r.sets.length+1;
@@ -63,21 +61,39 @@ function matches(){
 }
 
 window.SideoutStartWithTeam=team=>{
- page='setup';setup();
+ if(SideoutDrafts.read('setup')&&!confirm('Replace your match draft with this team?'))return;
+ SideoutDrafts.drop('setup');page='setup';setup();
  const f=document.querySelector('#setup');
  f.elements.team0.value=team.name;
  team.players.forEach((p,i)=>f.elements['player0_'+i].value=p);
  SideoutRoster.fillAssociations(f,0,team);
  if(team.players.length>6)f.querySelector('[data-bench="0"]').open=true;
+ SideoutDrafts.save(f);
  scrollTo(0,0);
 };
 window.sideoutHome=goHome;
-function sideoutBack(){if(view||page==='home'||page==='welcome')return false;goHome();return true;}
+function sideoutBack(){
+ if(view||page==='home')return false;
+ if(page==='welcome')return SideoutAccount.cancel();
+ if(page==='room'&&SideoutRoom.back())return true;
+ if(page==='tournament'&&SideoutTournament.back())return true;
+ if(page==='game'&&current()?.tournamentId){SideoutTournament.open(current().tournamentId);return true;}
+ goHome();return true;
+}
+if(!view&&!onPhone){
+ function track(){
+  if(!history.state?.sideout&&page!=='home'&&(page!=='welcome'||SideoutAccount.canReturn()))
+   history.pushState({sideout:true},'');
+ }
+ new MutationObserver(track).observe(root,{childList:true});
+ window.addEventListener('popstate',()=>{if(!sideoutBack()&&!history.state?.sideout)history.back();});
+}
 
 document.addEventListener('click',e=>{
  const watch=e.target.closest('[data-watch]');if(watch){SideoutSocial.open(watch.dataset.watch);return;}
  const t=e.target.closest('[data-tab]')?.dataset.tab,a=e.target.closest('[data-ui]')?.dataset.ui;
  const f=e.target.closest('[data-filter]')?.dataset.filter;
+ if(t&&page==='welcome')SideoutAccount.cancel();
  if(f){filter=f;matches();}
  if(t==='home')goHome();
  if(t==='matches')matches();

@@ -64,7 +64,32 @@ function rosterIdentity(){
  return {id,name:card.name};
 }
 window.SideoutRosterIdentity=rosterIdentity;
-window.SideoutMyStats=()=>personalTotals(games,rosterIdentity()?.id||'',replay);
+window.SideoutMyStats=(remote=[])=>{
+ const me=rosterIdentity()?.id||'';
+ const total=personalTotals(games,me,replay);
+ const links=JSON.parse(localStorage.getItem('sideout.live-links.v1')||'{}');
+ const local=new Set(games.filter(m=>m.teams.some(t=>t.playerIds?.includes(me))).map(m=>links[m.id]?.id));
+ for(const r of remote)if(!local.has(r.id)&&r.sets){
+  total.matches++;total.points+=r.points;total.sets+=r.sets;
+ }
+ return total;
+};
+function linkMe(teams){
+ const seen=new Set(),me=rosterIdentity(),hits=[];
+ for(const team of teams)team.players.forEach((p,i)=>{
+  if(me&&normal(p)===normal(me.name))hits.push([team,i]);
+ });
+ for(const team of teams)for(const id of team.playerIds||[]){
+  if(!id)continue;
+  if(seen.has(id)){notice('A linked player can only appear once. Check the teams.');return false;}
+  seen.add(id);
+ }
+ if(me&&!seen.has(me.id)&&hits.length===1){
+  const [team,i]=hits[0];
+  if(!team.playerIds[i]||team.playerIds[i]===localStorage.getItem('sideout.device-player.v1'))team.playerIds[i]=me.id;
+ }
+ return true;
+}
 const rosterFields=(form,side)=>Array.from({length:12},(_,i)=>form.elements['player'+side+'_'+i]);
 function collectRoster(form,side){
  const fields=rosterFields(form,side).filter(input=>input.value.trim());
@@ -77,10 +102,10 @@ function fillAssociations(form,side,team){
   input.dataset.identityName=team?.players[i]||'';
  });
 }
-window.SideoutRoster={collectRoster,fillAssociations};
+window.SideoutRoster={collectRoster,fillAssociations,linkMe};
 document.addEventListener('input',e=>{
  const input=e.target;
- if(input.form?.id==='setup'&&input.dataset.playerId&&input.dataset.identityName!==input.value.trim()){
+ if(['setup','tournament-draft'].includes(input.form?.id)&&input.dataset.playerId&&input.dataset.identityName!==input.value.trim()){
   delete input.dataset.playerId;delete input.dataset.identityName;
  }
 });
@@ -89,14 +114,15 @@ document.addEventListener('click',e=>{
  if(!button||view)return;
  const me=rosterIdentity();
  if(!me)return notice('Create your player card in Me first.');
- const form=button.form,fields=rosterFields(form,button.dataset.rosterMe);
+ const form=button.form,side=button.dataset.rosterMe;
+ const fields=form.id==='setup'?rosterFields(form,side):Array.from({length:12},(_,i)=>form.elements['p'+side+'_'+i]);
  const existing=Array.from(form.querySelectorAll('[data-player-id]')).find(f=>f.dataset.playerId===me.id&&f.value.trim());
  if(existing){notice('You are already in this match.');return;}
- const field=fields.find(f=>!f.value.trim());
+ const field=fields.find(f=>!f.dataset.playerId&&normal(f.value)===normal(me.name))||fields.find(f=>!f.value.trim());
  if(!field)return notice('All player slots are filled.');
  field.value=me.name;field.dataset.identityName=me.name.trim();field.dataset.playerId=me.id;
  const bench=field.closest('details');if(bench)bench.open=true;
- field.focus();notice('Added to the lineup.');
+ SideoutDrafts.save(form);field.focus();notice('Added to the lineup.');
 });
 let filter='all',selected='',other='',query='',directory=new Map();
 const meta=()=>JSON.parse(localStorage.getItem(PROFILE_KEY)||'{}');

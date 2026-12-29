@@ -12,7 +12,7 @@
   localStorage.setItem(recordsKey, JSON.stringify(records));
  }
  function finish(profile) {
-  if (profile.token) remember(profile);
+  if (profile.token) {remember(profile);window.SideoutLive?.retryDraws();}
   localStorage.setItem(cardKey, JSON.stringify({photo:profile.photo||'',name:profile.name || profile.handle,position:profile.position || ''}));
   const next = pending;
   pending = null; draft = {}; ++generation;
@@ -46,24 +46,32 @@
  const errorSlot = '<p role="alert" class="form-error" hidden></p>';
  function show(id, title, description, form, footer='') {
   ++generation; page='welcome'; screen=id;
-  root.innerHTML = '<section class="entry"><div class="welcome-art" aria-hidden="true"><div class="volley-ball"><i></i><b></b></div><span class="net"></span></div><h1>'+title+'</h1><p>'+description+'</p>'+form+'<div class="entry-links">'+footer+'</div></section>';
+  root.innerHTML = '<section class="entry"><div class="welcome-art" aria-hidden="true"><div class="volley-ball"><i></i><b></b></div><span class="net"></span></div><h1>'+title+'</h1><p>'+description+'</p>'+form+'<div class="entry-links">'+(pending?link('cancel','Return without signing in'):'')+footer+'</div></section>';
   scrollTo(0,0);
  }
  async function start(){
   ++generation;page='welcome';
   if(!host()){profile('device');return;}
-  show('loading','Sideout','Checking sign-in options…','',link('device','Play offline'));
+  show('loading','Sideout','Checking sign-in options…','',pending?'':link('device','Play offline'));
   const active=generation;
   try{options=await request('options',{});}catch{options=null;}
   if(active!==generation||page!=='welcome')return;
   show('welcome','Ready to play?',options?.whatsapp?'Verify once with WhatsApp. Stay signed in on this phone.':'WhatsApp sign-in is unavailable. You can still score on this device.',
    (options?.whatsapp?'<button class="primary wide" data-entry="wa">Continue with WhatsApp</button>':'')+
-   '<button class="wide" data-entry="device">Play offline</button>'+errorSlot,
+   (pending?'':'<button class="wide" data-entry="device">Play offline</button>')+errorSlot,
    (options?'':link('retry','Retry connection'))+link('login','Existing account sign-in'));
  }
  function legacy(){
   show('login','Welcome back','For existing password accounts only.',
-   '<form id="account-form"><label>Email<input name="phone" type="email" autocomplete="email" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label>'+errorSlot+'<button class="primary wide">Sign in</button></form>',link('retry','Back'));
+   '<form id="account-form"><label>Email<input name="phone" type="email" autocomplete="email" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label>'+errorSlot+'<button class="primary wide">Sign in</button></form>',link('forgot','Forgot password?')+link('retry','Back'));
+ }
+ function reset(sent=false){
+  const title=sent?'Enter recovery code':'Reset password';
+  const message=sent?'If your account exists, check your email for an 8-digit code. It expires in 10 minutes.':'For existing email accounts only.';
+  show('reset',title,options?.recovery?message:'Email recovery has not been enabled by the organiser.',options?.recovery?
+   '<form id="reset-form"><label>Email<input name="phone" type="email" required '+(sent?'readonly':'')+' value="'+esc(draft.phone||'')+'"></label>'+
+   (sent?'<label>Code<input name="code" required pattern="[0-9]{8}" inputmode="numeric" autocomplete="one-time-code"></label><label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>':'')+
+   errorSlot+'<button class="primary wide">'+(sent?'Reset password':'Send code')+'</button></form>':'',link('login','Back to sign-in'));
  }
  async function whatsapp(button){
   button.disabled=true;
@@ -99,14 +107,56 @@
   const p=card(), a=session(); if(!p){start();return;} page='me';
   const s=window.SideoutMyStats?.() || {matches:0,points:0,sets:0};
   root.innerHTML='<section class="player-top"><div class="avatar-large">'+(SideoutMedia.safe(p.photo)?'<img class="portrait" alt="Profile" src="'+esc(p.photo)+'">':esc(p.name[0].toUpperCase()))+'</div><div><h1>'+esc(p.name)+'</h1><p>'+esc(p.position||'Volleyball player')+' &middot; '+(a?'@'+esc(a.handle):'On this device')+'</p></div></section><div class="stats-strip">'+[['Matches',s.matches],['Points',s.points],['Sets',s.sets]].map(([l,n])=>'<div><b>'+n+'</b><span>'+l+'</span></div>').join('')+'</div><section class="card"><h2>Player details</h2><form id="edit-card">'+SideoutMedia.picker('photo',p.photo)+'<label>Name<input name="name" required maxlength="60" value="'+esc(p.name)+'"></label><label>Playing position<select name="position"><option value="">Choose later</option>'+choice(p.position)+'</select></label>'+errorSlot+'<button>Save changes</button></form></section><div class="action-list"><button data-ui="directory">Player stats &amp; comparisons</button><button data-ui="export">Export match results</button>'+(a?'<button data-entry="logout">Sign out</button><button data-entry="delete">Delete online profile</button>':host()?'<button data-ui="connect">Connect an account</button>':'')+'</div>';scrollTo(0,0);
+  if(a){
+   const stats=root.querySelector('.stats-strip'),note=document.createElement('p');
+   note.className='tag';note.textContent='Checking confirmed matches…';stats.after(note);
+   const api=window.SideoutSocial.privateRequest;
+   const load=async()=>{
+    if(!stats.isConnected||a.id!==session()?.id)return;
+    try{
+     const data=await api('stats');
+     if(!stats.isConnected||a.id!==session()?.id)return;
+     const total=SideoutMyStats(data.matches);
+     stats.querySelectorAll('b').forEach((el,i)=>el.textContent=[total.matches,total.points,total.sets][i]);
+     note.textContent='Includes local matches and confirmed appearances in shared matches. You must play a rally for a set to count.';
+    }catch{note.textContent='Could not refresh confirmed matches.';}
+    if(stats.isConnected)setTimeout(load,15000);
+   };
+   load();
+   api('lookup').then(data=>{
+    if(!stats.isConnected||!data.available)return;
+    const label=document.createElement('label');label.className='check';
+    label.innerHTML='<input type="checkbox"> Allow signed-in players to find me by my full WhatsApp number';
+    const box=label.firstChild;box.checked=data.enabled;
+    box.onchange=async()=>{
+     box.disabled=true;
+     try{await api('lookup',{enabled:box.checked});notice('Search preference saved.');}
+     catch(err){box.checked=!box.checked;notice(err.message);}finally{box.disabled=false;}
+    };
+    note.after(label);
+   }).catch(()=>{});
+  }
+
  }
  document.addEventListener('submit',async e=>{
   const form=e.target;
-  if(!['account-form','identity-form','edit-card'].includes(form.id))return;
+  if(!['account-form','identity-form','edit-card','reset-form'].includes(form.id))return;
   e.preventDefault();
   const f=new FormData(form),submit=form.querySelector('button.primary,button:not([type])'),seq=generation; if(submit.disabled)return;
   const currentScreen=()=>seq===generation && form.isConnected; submit.disabled=true;
   try{
+   if(form.id==='reset-form'){
+    draft.phone=f.get('phone').trim().toLowerCase();
+    if(f.has('code')){
+     if(!crypto.subtle)throw Error('Use HTTPS for password recovery.');
+     await request('reset',{phone:draft.phone,code:f.get('code'),password:f.get('password')});
+     if(currentScreen()){legacy();notice('Password changed. Sign in again.');}
+    }else{
+     await request('forgot',{phone:draft.phone});
+     if(currentScreen())reset(true);
+    }
+    return;
+   }
    if(form.id==='account-form'){
     draft.phone=f.get('phone').trim().toLowerCase();
     const account=await request('login',{phone:draft.phone,password:f.get('password')});if(currentScreen())finish(account);return;
@@ -133,6 +183,8 @@
  document.addEventListener('click',async e=>{
   const button=e.target.closest('[data-entry]'), a=button?.dataset.entry;
   if(!a){if(e.target.closest('[data-ui=connect]'))open();return;}
+  if(a==='cancel'){cancel();return;}
+  if(a==='forgot'){draft.phone=root.querySelector('[name=phone]')?.value||'';reset();return;}
   if(a==='login'){legacy();return;}
   if(a==='wa'){whatsapp(button);return;}
   if(a==='retry'){start();return;}
@@ -144,9 +196,22 @@
    remember(null);localStorage.removeItem(cardKey);draft={};pending=null;start();
   }catch(err){notice(err.message);}
  });
+ function cancel(){
+  if(!pending){
+   if(screen==='welcome'||screen==='loading'||!host())return false;
+   draft={};start();return true;
+  }
+  const back=pending;pending=null;draft={};++generation;back();return true;
+ }
  function open(next) {
-  const prev=page;
-  pending=typeof next==='function'?next:prev==='game'&&current()?()=>{page='game';render();}:prev==='room'?()=>SideoutRoom.open():prev==='social'?()=>SideoutSocial.open():null;
+  if(page==='welcome')return;
+  const prev=page,tid=root.querySelector('[data-tid]')?.dataset.tid,top=scrollY;
+  const share=root.querySelector('[data-live]')?.open;
+  const resume=typeof next==='function'?next:prev==='game'&&current()?()=>{
+    page='game';render();const panel=root.querySelector('[data-live]');if(panel)panel.open=!!share;
+   }:prev==='room'?()=>SideoutRoom.resume():prev==='social'?()=>SideoutSocial.resume():
+   prev==='tournament'?()=>SideoutTournament.open(tid):prev==='me'?me:window.sideoutHome;
+  pending=()=>{resume();scrollTo(0,top);};
   draft={};start();
  }
  async function resume(){
@@ -160,5 +225,5 @@
   }
  }
  window.addEventListener('online',resume);
- window.SideoutAccount={resume,host,session,card,identity:start,me,open};
+ window.SideoutAccount={cancel,canReturn:()=>!!pending,resume,host,session,card,identity:start,me,open};
 })();

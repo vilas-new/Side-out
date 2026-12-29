@@ -36,5 +36,19 @@ await seed(legacyId,'u0102@example.com','old_player');
 const [,linked]=await post('login',{...params,phone:'u0102@example.com'});assert.equal(linked.id,legacyId);
 await db.prepare("UPDATE player_session SET expires=0 WHERE player_id=?").bind(legacyId).run();assert(!await authenticatedPlayer(db,linked.token));
 assert.equal((await authenticatedPlayer(db,legacy)).id,legacyId);
+// Exercise recovery with a simulated email provider. Never send real email.
+const reset=(action,details)=>account(new Request('https://club.invalid/api/account/'+action,{
+ method:'POST',body:JSON.stringify({...details,phone:params.phone})
+}),{DB:db,RESEND_API_KEY:'test-only',RESET_FROM:'test@example.invalid'});
+const realFetch=globalThis.fetch;
+let code;
+globalThis.fetch=async(_,args)=>{code=JSON.parse(args.body).text.match(/\d{8}/)[0];return new Response('ok');};
+try{assert.equal((await reset('forgot',{})).status,200);}finally{globalThis.fetch=realFetch;}
+const password='c'.repeat(64);
+assert.equal((await reset('reset',{code:'00000000',password})).status,401);
+assert.equal((await reset('reset',{code,password})).status,200);
+assert.equal((await reset('reset',{code,password})).status,401);
+assert.ok(!await authenticatedPlayer(db,p.token));
+assert.equal((await post('login',{...params,password}))[0],200);
 let denied=0;for(let i=0;i<11;i++)denied=(await post('login',{...params,password:'wrong'}))[0];
 assert.equal(denied,429);db.close();console.log('PASS legacy signup blocked, login across devices, profile edit, session revocation/expiry, legacy linkage and throttling');

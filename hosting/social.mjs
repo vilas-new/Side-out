@@ -1,4 +1,5 @@
-import {authenticatedPlayer} from './account.mjs';
+import {cleanDraw} from './draw.mjs';
+import {authenticatedPlayer,withinLimit} from './account.mjs';
 const idOK=s=>typeof s==='string' && /^[a-f0-9]{32}$/.test(s);
 const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,'0')).join('');
 const feedSQL=`SELECT DISTINCT l.id,l.snapshot,l.changed FROM live_match l WHERE l.closed=0 AND (
@@ -18,10 +19,26 @@ export async function social(req,env){
  const query=(sql,...v)=>db.prepare(sql).bind(...v);
  if(req.method==='GET'){
   if(action==='me')return person?reply(person):reply({error:'Sign in with your profile key.'},401);
+  if(action==='stats'){
+    if(!person)return reply({error:'Sign in first.'},401);
+    const rows=await query(`SELECT l.id,json_extract(l.snapshot,'$.slots."'||s.slot||'"') AS stats
+      FROM appearance_slot s JOIN live_match l ON l.id=s.match_id
+      WHERE s.player_id=?1 AND l.closed=0
+      UNION ALL
+      SELECT l.id,json_extract(l.snapshot,'$.slots."'||json_extract(l.snapshot,'$.scorer.slot')||'"')
+      FROM live_match l WHERE closed=0 AND json_extract(l.snapshot,'$.scorer.id')=?1
+       AND NOT EXISTS(SELECT 1 FROM appearance_slot a WHERE a.match_id=l.id AND a.player_id=?1)`,person.id).all();
+    return reply({matches:rows.results.filter(r=>r.stats).map(r=>({id:r.id,...JSON.parse(r.stats)}))});
+  }
+  if(action==='lookup'){
+    if(!person)return reply({error:'Sign in first.'},401);
+    const row=await query("SELECT EXISTS(SELECT 1 FROM number_lookup WHERE player_id=?1) AS enabled FROM phone_account WHERE player_id=?1 AND phone LIKE 'wa:%'",person.id).first();
+    return reply({available:!!row,enabled:!!row?.enabled});
+  }
   if(action==='approvals'){
     const id=url.searchParams.get('match');
     if(!credential||!await query('SELECT id FROM live_match WHERE id=? AND owner=? AND closed=0',id,credential).first())return reply({error:'Scorer access required.'},403);
-    return reply((await query('SELECT p.id,p.handle,a.approved FROM appearances a JOIN player p ON p.id=a.player_id WHERE a.match_id=? ORDER BY p.handle',id).all()).results);
+    return reply((await query('SELECT p.id,p.handle,a.approved,f.name,s.slot FROM appearances a JOIN player p ON p.id=a.player_id LEFT JOIN phone_account f ON f.player_id=p.id LEFT JOIN appearance_slot s ON s.match_id=a.match_id AND s.player_id=a.player_id WHERE a.match_id=? ORDER BY p.handle',id).all()).results);
   }
   if(action==='board'){
    const q=(url.searchParams.get('q')||'').slice(0,254).toLowerCase();
@@ -34,19 +51,67 @@ export async function social(req,env){
    const players=!person||mode!=='players'?[]:!q.trim()
     ?(await query(cols+"WHERE p.id IN (SELECT target FROM follows WHERE user=? AND kind='player') ORDER BY name LIMIT 100",user).all()).results
     :q.trim().length<3?[]:(await query(cols+"WHERE p.id!=?2 AND (instr(p.handle,?1)>0 OR instr(lower(a.name),?1)>0) ORDER BY name LIMIT 20",q.trim(),user).all()).results;
-   return reply({me:person||null,players,follows,matches:rows.results.map(r=>({id:r.id,changed:r.changed,...JSON.parse(r.snapshot)}))});
+   let draws=[];
+   if(tid){
+    const row=await query('SELECT id,body FROM public_draw WHERE id=? AND body IS NOT NULL',tid).first();
+    if(row)draws=[{id:row.id,...JSON.parse(row.body)}];
+   }else if(!mid&&mode!=='players'&&!url.searchParams.has('home')){
+    const list=mode==='feed'?await query("SELECT id,json_extract(body,'$.name') AS name FROM public_draw WHERE body IS NOT NULL AND id IN (SELECT target FROM follows WHERE user=? AND kind='tournament') ORDER BY changed DESC LIMIT 60",user).all()
+      :await db.prepare("SELECT id,json_extract(body,'$.name') AS name FROM public_draw WHERE body IS NOT NULL ORDER BY changed DESC LIMIT 60").all();
+    draws=list.results;
+   }
+   return reply({me:person||null,players,follows,draws,matches:rows.results.map(r=>{
+    const {scorer,slots,...score}=JSON.parse(r.snapshot);
+    return {id:r.id,changed:r.changed,...score};
+   })});
   }
  }
  if(req.method!=='POST')return reply({error:'Unknown action.'},404);
- const raw=await req.text();if(raw.length>4000)return reply({error:'Request too large.'},413);
+ const raw=await req.text();if(raw.length>(action==='draw'?64000:4000))return reply({error:'Request too large.'},413);
  let data;try{data=JSON.parse(raw);}catch{return reply({error:'Invalid JSON.'},400);}if(!data||typeof data!=='object')return reply({error:'Invalid request.'},400);
  if(action==='register')return reply({error:'Use WhatsApp to register.'},403);
  if(action==='approve'){
   if(!credential||!idOK(data.match)||!idOK(data.player))return reply({error:'Invalid approval.'},400);
+  const row=await query('SELECT snapshot FROM live_match WHERE id=? AND owner=? AND closed=0',data.match,credential).first();
+  if(!row)return reply({error:'Scorer access required.'},403);
+  const {slots,scorer}=JSON.parse(row.snapshot);
+  if(data.approved===true&&scorer&&(scorer.id===data.player||scorer.slot===data.slot)&&
+      !(scorer.id===data.player&&scorer.slot===data.slot))return reply({error:'This roster assignment conflicts with the scorer profile.'},409);
+  if(data.approved===true&&slots&&Object.keys(slots).length){
+   if(!Number.isInteger(data.slot)||!slots[data.slot])return reply({error:'Select a lineup player.'},400);
+   const saved=await query(`INSERT OR IGNORE INTO appearance_slot(match_id,player_id,slot)
+     SELECT a.match_id,a.player_id,? FROM appearances a JOIN live_match l ON a.match_id=l.id
+     WHERE a.match_id=? AND a.player_id=? AND l.owner=? AND l.closed=0`,data.slot,data.match,data.player,credential).run();
+   return saved.meta.changes?reply({saved:true}):reply({error:'Player or slot already confirmed, or request withdrawn. Refresh the list.'},409);
+  }
   const res=await query('UPDATE appearances SET approved=? WHERE match_id=? AND player_id=? AND EXISTS(SELECT 1 FROM live_match WHERE id=? AND owner=? AND closed=0)',data.approved===true?1:0,data.match,data.player,data.match,credential).run();
   return res.meta.changes?reply({saved:true}):reply({error:'Scorer access and a player request are required.'},403);
  }
  if(!person)return reply({error:'Create or restore your player profile first.'},401);
+ if(action==='draw'&&idOK(data.id)&&Number.isSafeInteger(data.rev)&&data.rev>0){
+  const draw=data.draw===null?null:cleanDraw(data.draw);
+  if(!draw&&data.draw!==null)return reply({error:'Invalid draw.'},400);
+  const result=await query(`INSERT INTO public_draw(id,owner,rev,body,changed) VALUES(?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET rev=excluded.rev,body=excluded.body,changed=excluded.changed
+    WHERE public_draw.owner=excluded.owner AND public_draw.rev<=excluded.rev`,
+    data.id,person.id,data.rev,draw?JSON.stringify(draw):null,Date.now()).run();
+  return result.meta.changes?reply({saved:true}):reply({error:'Draw owner or revision changed.'},409);
+ }
+ if(action==='lookup'){
+  if(data.enabled===true)await query("INSERT OR IGNORE INTO number_lookup SELECT player_id FROM phone_account WHERE player_id=? AND phone LIKE 'wa:%'",person.id).run();
+  else await query('DELETE FROM number_lookup WHERE player_id=?',person.id).run();
+  return reply({saved:true});
+ }
+ if(action==='number'){
+  if(!await withinLimit(db,'number:'+person.id,20))return reply({error:'Too many searches. Try later.'},429);
+  let digits=String(data.number||'').replace(/[ ()+-]/g,'');
+  if(/^[6-9]\d{9}$/.test(digits)&&!String(data.number).startsWith('+'))digits='91'+digits;
+  if(!/^[1-9]\d{6,14}$/.test(digits))return reply({players:[]});
+  const found=await query(`SELECT p.id,p.handle,a.name,EXISTS(SELECT 1 FROM player_photo WHERE id=p.id) AS photo
+    FROM phone_account a JOIN player p ON p.id=a.player_id JOIN number_lookup n ON n.player_id=p.id
+    WHERE a.phone=? AND p.id<>?`,'wa:'+digits,person.id).all();
+  return reply({players:found.results});
+ }
  if(action==='delete'){await query('DELETE FROM player WHERE id=?',person.id).run();return reply({deleted:true});}
  if(action==='playing'&&idOK(data.match)){
   if(!data.on){await query('DELETE FROM appearances WHERE match_id=? AND player_id=?',data.match,person.id).run();return reply({saved:true});}
@@ -55,7 +120,7 @@ export async function social(req,env){
  }
  if(action==='follow'&&idOK(data.target)&&['player','match','tournament'].includes(data.kind)){
   if(data.on){
-   const sql={player:'SELECT id FROM player WHERE id=?',match:'SELECT id FROM live_match WHERE closed=0 AND id=?',tournament:"SELECT id FROM live_match WHERE closed=0 AND json_extract(snapshot,'$.tournament.id')=? LIMIT 1"}[data.kind];
+   const sql={player:'SELECT id FROM player WHERE id=?',match:'SELECT id FROM live_match WHERE closed=0 AND id=?',tournament:"SELECT id FROM public_draw WHERE id=?1 AND body IS NOT NULL UNION ALL SELECT id FROM live_match WHERE closed=0 AND json_extract(snapshot,'$.tournament.id')=?1 LIMIT 1"}[data.kind];
    if(data.target===person.id||!await query(sql,data.target).first())return reply({error:'Follow target unavailable.'},400);
    if((await query('SELECT COUNT(*) AS n FROM follows WHERE user=?',person.id).first()).n>=1000)return reply({error:'Follow limit reached.'},400);
    await query('INSERT OR IGNORE INTO follows VALUES(?,?,?)',person.id,data.kind,data.target).run();

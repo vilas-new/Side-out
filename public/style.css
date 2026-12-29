@@ -112,3 +112,15 @@ input[type=file]{padding:9px;font-size:.85rem}input::file-selector-button{backgr
 #tabs [data-tab=start] span{height:38px}
 #tabs [data-tab=start] svg{width:25px;height:25px}
 #tabs button{grid-template-rows:38px auto;align-items:center}
+
+.draw-grid{display:flex;overflow-x:auto;gap:20px;scroll-snap-type:x proximity;padding-bottom:12px}
+.draw-grid section{flex:0 0 min(205px,90%);display:flex;flex-direction:column;scroll-snap-align:start}
+.draw-grid section>div{flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:10px}
+.draw-grid h3{font-size:1rem;margin:0 0 12px}
+.pair{padding:10px;border:1px solid #42536a;border-radius:12px;background:#101e31;position:relative}
+.pair>div{display:flex;gap:5px;justify-content:space-between;overflow-wrap:anywhere}
+.pair small{color:#a9bdd2}.pair .advanced{color:#c6ee68;font-weight:700}
+.draw-grid section:not(:last-child) .pair:after{content:"";position:absolute;left:100%;top:50%;width:11px;border-top:1px solid #637896}
+#pregame select,.requests select,#link-slot{max-width:100%;min-width:0}
+#room-create textarea{min-height:7rem}
+#social-content,.requests,#pregame,.draw-grid,.log{overflow-wrap:anywhere}

@@ -51,7 +51,7 @@
     root.innerHTML = `<div class="row">${action('All teams', 'list', 'class="text-link"')}</div>
       <form id="team-editor" class="card"><h1>${team.id ? 'Edit team' : 'Create team'}</h1>
       <label>Team name<input name="name" maxlength="45" required placeholder="e.g. Bengaluru Spikers" value="${esc(team.name)}"></label>
-      <h2>Players</h2><p class="sub">Add up to 12 players in serving order. You can finish this later.</p>
+      <h2>Players</h2><button type="button" data-pick-account="team">Find player</button><p class="sub">Add up to 12 players in serving order. You can finish this later.</p>
       <div id="team-players">${team.players.map((p, i) => playerField(p, team.playerIds?.[i])).join('')}</div>
       <div class="row">${action('Add player', 'add-player', team.players.length >= 12 ? 'disabled' : '')}</div>
       <p class="form-error" role="alert" hidden></p><button class="primary wide">Save team</button></form>`;
@@ -116,6 +116,8 @@
       id: selected.id || token(), name, players: fields.map(f => f.value.trim()),
       playerIds: fields.map(f => f.dataset.original === f.value.trim() ? f.dataset.id || null : null)
     };
+    const ids=team.playerIds.filter(Boolean);
+    if(new Set(ids).size!==ids.length)return error('A registered player can only appear once.');
     const i = all.findIndex(t => t.id === team.id);
     if (i < 0) all.unshift(team); else all[i] = team;
     try { localStorage.setItem(storeKey, JSON.stringify(all)); }

@@ -41,7 +41,7 @@ function goHome(){
  const live=games.filter(g=>!replay(g).finished);
  const tile=(ui,icon,label)=>`<button data-ui="${ui}"><span aria-hidden="true">${glyph(icon)}</span>${label}</button>`;
  root.innerHTML=`<div class="home-title"><small>COURTSIDE</small><h1>Hi, ${esc(SideoutAccount.card().name.split(" ")[0])}</h1></div><div class="quick">${tile('score','score','Start match')}${tile('tournaments','tours','Tournament')}${tile('register','register','Register')}${tile('directory','directory','Player stats')}</div>
- <div id="around"></div><h2>${live.length?'Live now':'Recent matches'}</h2>${list((live.length?live:games).slice(0,4),'No matches yet. Add your teams, then tap Start.')}
+ <button class="wide" data-ui="online-players">Find players &amp; compare</button><div id="around"></div><h2>${live.length?'Live now':'Recent matches'}</h2>${list((live.length?live:games).slice(0,4),'No matches yet. Add your teams, then tap Start.')}
  <button class="wide" data-ui="discover">Watch and follow other matches</button>`;
  const slot=document.querySelector('#around');
  if(SideoutAccount.host())fetch(SideoutAccount.host()+'/api/social/board?mode=discover&home=1',{cache:'no-store'})
@@ -75,6 +75,8 @@ window.sideoutHome=goHome;
 function sideoutBack(){
  if(view||page==='home')return false;
  if(page==='welcome')return SideoutAccount.cancel();
+ if(page==='profiles'&&SideoutProfiles.back())return true;
+ if(page==='social'&&SideoutSocial.back())return true;
  if(page==='room'&&SideoutRoom.back())return true;
  if(page==='tournament'&&SideoutTournament.back())return true;
  if(page==='game'&&current()?.tournamentId){SideoutTournament.open(current().tournamentId);return true;}
@@ -101,10 +103,11 @@ document.addEventListener('click',e=>{
  if(t==='start'||a==='score'){page='setup';setup();scrollTo(0,0);}
  if(t==='tours'||a==='tournaments')SideoutTournament.open();
  if(a==='register')SideoutRoom.open();
+ if(a==='online-players')SideoutSocial.open('','','players');
  if(a==='directory')SideoutProfiles.open();
  if(a==='discover')SideoutSocial.open('','','discover');
  if(a==='export'){
-  const data=JSON.stringify(games.map(m=>({teams:m.teams,rules:m.rules,events:m.events,tournamentId:m.tournamentId||null,result:replay(m)})),null,2);
+  const data=JSON.stringify(games.map(m=>({teams:m.teams.map(({name,players})=>({name,players})),rules:m.rules,events:m.events,tournamentId:m.tournamentId||null,result:replay(m)})),null,2);
   if(window.SideoutDevice)SideoutDevice.saveResults(data);
   else{const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));l.download='sideout-results.json';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),1000);}
  }

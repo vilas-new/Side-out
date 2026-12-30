@@ -112,7 +112,7 @@ const SideoutTournament = (() => {
     const playerInput=(t,i,p)=>'<label>Player '+(p+1)+'<input maxlength="65" name="p'+i+'_'+p+'" data-player-id="'+esc(t.playerIds?.[p]||'')+'" data-identity-name="'+esc(t.players[p]||'')+'" value="'+esc(t.players[p]||'')+'"></label>';
     const fields=draft.teams.map((t,i)=>'<details class="card" '+(!t.name?'open':'')+'><summary>Team '+(i+1)+(t.name?' · '+esc(t.name):'')+'</summary>'+
       (rosters.length?'<label>Use a saved team<select data-tour-roster="'+i+'"><option value="">Choose team</option>'+options(rosters.map((r,j)=>[j,r.name]),'')+'</select></label>':'')+
-      '<label>Team name<input name="name'+i+'" maxlength="60" value="'+esc(t.name)+'"></label><button type="button" data-roster-me="'+i+'">Add me</button>'+playerInput(t,i,0)+'<details '+(t.players.length>1?'open':'')+'><summary>More players</summary><div class="cols">'+Array.from({length:11},(_,p)=>playerInput(t,i,p+1)).join('')+'</div></details>'+ (draft.teams.length>2?button('Remove team','remove',i):'')+'</details>').join('');
+      '<label>Team name<input name="name'+i+'" maxlength="60" value="'+esc(t.name)+'"></label><button type="button" data-roster-me="'+i+'">Add me</button> <button type="button" data-pick-account="'+i+'">Find player</button>'+playerInput(t,i,0)+'<details '+(t.players.length>1?'open':'')+'><summary>More players</summary><div class="cols">'+Array.from({length:11},(_,p)=>playerInput(t,i,p+1)).join('')+'</div></details>'+ (draft.teams.length>2?button('Remove team','remove',i):'')+'</details>').join('');
     root.innerHTML='<div class="row">'+button('Tournaments','open')+'</div><form id="tournament-draft"><section class="card"><h1>New tournament</h1><label>Tournament name<input maxlength="80" name="title" value="'+esc(draft.name)+'"></label><label>Format<select name="format">'+options(Object.entries(formats),draft.format)+'</select></label><div class="cols"><label>Sets<select name="best">'+options([[1,'One set'],[3,'Best of 3'],[5,'Best of 5']],draft.best)+'</select></label><label>Rotation<select name="rotate">'+options([['yes','With rotation'],['no','Without rotation']],draft.rotate?'yes':'no')+'</select></label><label>Points per set<input type="number" min="1" max="99" name="target" value="'+draft.target+'"></label><label>Deciding set points<input type="number" min="1" max="99" name="decider" value="'+draft.decider+'"></label></div></section>'+SideoutMedia.fields(draft)+fields+'<div class="row">'+(draft.teams.length<16?button('Add team','add'):'')+button('Create fixtures','create','','primary')+'</div></form>';
     const form=document.querySelector('#tournament-draft');
     if(!restore)SideoutDrafts.save(form);
@@ -292,7 +292,7 @@ const SideoutTournament = (() => {
       const location='<details data-fixture="'+f.id+'"><summary>'+esc(itinerary||'Court and start time')+'</summary><label>Court<input name="court" maxlength="45" value="'+esc(plan.court||'')+'"></label><label>Local start time<input name="time" type="datetime-local" value="'+esc(plan.time||'')+'"></label>'+button('Save schedule','schedule')+'</details>';
       return '<div class="log"><span class="tag">'+esc(f.label)+'</span><div class="row"><strong>'+f.sides.map(i=>esc(t.teams[i].name)).join(' vs ')+'</strong>'+
         (owner?button(r?.finished?'Final · '+r.wins.join('–'):r?'Resume':'Score match','fixture',f.id):esc(r?.finished?r.wins.join('–'):r?'Live':'Scheduled'))+'</div>'+(r||!owner?'<p>'+esc(itinerary)+'</p>':location)+'</div>';
-    }).join('')+'</section><details><summary>Player leaderboard</summary><div class="scroll"><table><tr><th>Player</th><th>Team</th><th>Pts</th><th>Attack</th><th>Block</th><th>Ace</th><th>Error</th></tr>'+
+    }).join('')+'</section><details><summary>Player leaderboard</summary><label>Rank completed matches by<select id="rank-players"><option value="2">Points</option><option value="3">Attacks</option><option value="4">Blocks</option><option value="5">Aces</option></select></label><div class="scroll"><table><tr><th>Player</th><th>Team</th><th>Pts</th><th>Attack</th><th>Block</th><th>Ace</th><th>Error</th></tr>'+
       leaderboard(t,c).map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+esc(s.team)+'</td><td>'+s.points+'</td><td>'+s.Attack+'</td><td>'+s.Block+'</td><td>'+s.Ace+'</td><td>'+s.Error+'</td></tr>').join('')+'</table></div></details>';
   }
   function editControls(t,c){
@@ -336,7 +336,7 @@ const SideoutTournament = (() => {
   function isMatchLocked(m) {
     if(!m.tournamentId)return false;
     const t=all().find(item=>item.id===m.tournamentId);
-    if(!t)return false;
+    if(!canEdit(t))return true;
     const c=context(t), here=c.fs.find(f=>f.id===m.fixtureId);
     return !!here && c.fs.some(f=>f.stage>here.stage && c.matches.has(f.id));
   }
@@ -387,9 +387,16 @@ const SideoutTournament = (() => {
       readDraft();const team=savedRosters()[Number(selected)];
       draft.teams[Number(e.target.dataset.tourRoster)]=copyRoster(team);drawDraft();
     });
+    document.addEventListener('change',e=>{
+      if(e.target.id!=='rank-players')return;
+      const table=e.target.closest('details').querySelector('table'),col=Number(e.target.value);
+      const score=(r,k)=>Number(r.cells[k].textContent);
+      const rows=[...table.rows].slice(1).sort((a,b)=>score(b,col)-score(a,col)||score(b,2)-score(a,2));
+      rows.forEach(r=>table.tBodies[0].append(r));
+    });
     document.addEventListener('submit',e=>{if(e.target.id==='pregame'){e.preventDefault();launch(e.target);return;}if(e.target.id==='tournament-draft'){e.preventDefault();create();}});
   }
-  return {open,back,publicView,shareData,importTeams,isMatchLocked,schedule,leaderboard};
+  return {open,back,publicView,shareData,importTeams,mayManage:m=>canEdit(all().find(t=>t.id===m.tournamentId)),isMatchLocked,schedule,leaderboard};
 })();
 if(typeof window!=='undefined')window.SideoutTournament=SideoutTournament;
 if(typeof module!=='undefined')module.exports=SideoutTournament;

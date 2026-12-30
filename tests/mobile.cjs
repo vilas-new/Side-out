@@ -32,6 +32,7 @@ async function sign(number,name){
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 }
 (async()=>{
+ for(let i=0;i<60;i++){if(await fetch(base).then(r=>r.ok).catch(()=>false))break;await new Promise(resolve=>setTimeout(resolve,100));}
  browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium'});
  if(server.exitCode!=null)throw Error('Test server unavailable');
  p=await phone();await sign('919123456789','Asha');
@@ -74,10 +75,46 @@ async function sign(number,name){
  assert.match(await viewer.innerText('#around'),/Open Cup/);
  await click('[data-tour-home]');assert.equal(await p.locator('[data-tour=reseed]').count(),0);
  await click('#avatar');
- await p.check('.check input');await p.waitForSelector('#notice:text("Search preference saved")');
+ await p.check('#show-phone');await p.waitForSelector('#notice:text("Search preference saved")');
  await viewer.click('[data-ui=discover]');await viewer.click('[data-social=players]');
  await viewer.fill('[name=handle]','9123456789');await viewer.click('#find-players button');
  await viewer.waitForSelector('.player-name b:text("Asha K")');
+ // A registered player must opt in to check-in and public stats separately.
+ const viewerHandle=await viewer.evaluate(()=>SideoutAccount.session().handle);
+ await click('[data-tab=start]');await fill({team0:'City',team1:'Metro',target:'2'});
+ await p.selectOption('[name=best]','1');await click('[data-roster-me="1"]');
+ await click('[data-pick-account="0"]');await p.fill('.roster-search input','@'+viewerHandle);
+ await click('.roster-search button');await click('.roster-search .wide');
+ assert.equal(await p.inputValue('[name=player0_0]'),'Jo');
+ await click('#setup .primary');await click('[data-live] summary');await click('[data-live-action=start]');
+ await p.waitForSelector('[data-live-action=share]');
+ const matchId=(await p.locator('[data-live] input').inputValue()).split('/').pop();
+ await viewer.goto(base+'/?match='+matchId);await viewer.click('[data-social=join]');
+ await viewer.waitForSelector('#notice:text("Roster confirmed")');
+ await point();await point();await click('[data-live] summary');await click('[data-live-action=stop]');
+ await p.waitForSelector('[data-live-action=start]');
+ await click('[data-tab=home]');await click('[data-ui=online-players]');await fill({handle:viewerHandle});
+ await click('#find-players button');await click('[data-social=career]');await p.waitForSelector('#career:has-text("private")');
+ await viewer.click('#avatar');await viewer.waitForSelector('[data-forget]',{state:'attached'});
+ assert.deepEqual(await viewer.locator('.stats-strip b').allTextContents(),['1','2','1']);
+ await viewer.check('#show-career');await viewer.waitForSelector('#notice:text("Stats visibility saved")');
+ await p.evaluate(()=>sideoutBack());await click('[data-social=career]');await click('[data-vs-me]');
+ await p.waitForSelector('.career-table tbody tr:first-child td:nth-child(3)');
+ assert.deepEqual(await p.locator('.career-table tbody tr:nth-child(2) td').allTextContents(),['Points','2','0']);
+ assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await click('#avatar');await click('#backup summary');await p.waitForSelector('#backup:has-text("No cloud backup")');
+ await click('[data-backup=save]');await p.waitForSelector('#backup [role=status]:text("Saved")');
+ const count=await p.evaluate(()=>games.length),fresh=await phone();p=fresh;await sign('919123456789');
+ await click('#avatar');await click('#backup summary');await p.waitForSelector('#backup [role=status]:text("Saved")');
+ await click('[data-backup=restore]');await p.waitForSelector('#backup [role=status]:text("Restored")');
+ await click('[data-backup=restore]');await p.waitForSelector('#backup [role=status]:text("No missing")');
+ await p.reload();assert.equal(await p.evaluate(()=>games.length),count);
+ assert.equal(await p.evaluate(()=>localStorage.getItem('sideout.live-links.v1')),null);
+ await click('[data-tab=tours]');await click('[data-tour=open]');await p.waitForSelector('[data-tour=fixture]');
+ await click('#avatar');await p.waitForSelector('#show-career:enabled');
+ assert.deepEqual(await p.locator('.stats-strip b').allTextContents(),['1','0','1']);
+ await fresh.close();p=scorer;
+ console.log('PASS roster selection, opt-in comparison, stop sharing, fresh-device restore and duplicate prevention');
  await click('[data-tab=home]');await click('[data-ui=register]');
  await fill({title:'Invite cup',teams:'Falcons\nEagles'});await click('#room-create .primary');
  await p.waitForSelector('[data-room=invite]');

@@ -1,3 +1,5 @@
+import {career,scores} from './career.mjs';
+import {backup} from './backup.mjs';
 import {cleanDraw} from './draw.mjs';
 import {authenticatedPlayer,withinLimit} from './account.mjs';
 const idOK=s=>typeof s==='string' && /^[a-f0-9]{32}$/.test(s);
@@ -17,18 +19,19 @@ export async function social(req,env){
  const credential=auth?await digest(auth[1]):null;
  const person=auth?await authenticatedPlayer(db,auth[1]):null;
  const query=(sql,...v)=>db.prepare(sql).bind(...v);
+ if(action==='backup')return person?backup(req,person.id,query,reply):reply({error:'Sign in first.'},401);
  if(req.method==='GET'){
+  if(action==='career'){
+   if(!person)return reply({error:'Sign in first.'},401);
+   const id=url.searchParams.get('player')||person.id;
+   const data=idOK(id)&&await career(query,id,person.id);
+   return data?reply(data):reply({error:'Player unavailable.'},404);
+  }
   if(action==='me')return person?reply(person):reply({error:'Sign in with your profile key.'},401);
   if(action==='stats'){
     if(!person)return reply({error:'Sign in first.'},401);
-    const rows=await query(`SELECT l.id,json_extract(l.snapshot,'$.slots."'||s.slot||'"') AS stats
-      FROM appearance_slot s JOIN live_match l ON l.id=s.match_id
-      WHERE s.player_id=?1 AND l.closed=0
-      UNION ALL
-      SELECT l.id,json_extract(l.snapshot,'$.slots."'||json_extract(l.snapshot,'$.scorer.slot')||'"')
-      FROM live_match l WHERE closed=0 AND json_extract(l.snapshot,'$.scorer.id')=?1
-       AND NOT EXISTS(SELECT 1 FROM appearance_slot a WHERE a.match_id=l.id AND a.player_id=?1)`,person.id).all();
-    return reply({matches:rows.results.filter(r=>r.stats).map(r=>({id:r.id,...JSON.parse(r.stats)}))});
+    const rows=await scores(query,person.id);
+    return reply({matches:rows.map(r=>({id:r.link,...(r.source?{source:r.source}:{}),...r.stats,...(r.archived?{archived:true}:{})}))});
   }
   if(action==='lookup'){
     if(!person)return reply({error:'Sign in first.'},401);
@@ -41,10 +44,10 @@ export async function social(req,env){
     return reply((await query('SELECT p.id,p.handle,a.approved,f.name,s.slot FROM appearances a JOIN player p ON p.id=a.player_id LEFT JOIN phone_account f ON f.player_id=p.id LEFT JOIN appearance_slot s ON s.match_id=a.match_id AND s.player_id=a.player_id WHERE a.match_id=? ORDER BY p.handle',id).all()).results);
   }
   if(action==='board'){
-   const q=(url.searchParams.get('q')||'').slice(0,254).toLowerCase();
+   const q=(url.searchParams.get('q')||'').slice(0,254).trim().replace(/^@/,'').toLowerCase();
    const mode=url.searchParams.get('mode'),user=person?.id||'';
    const mid=url.searchParams.get('match'),tid=url.searchParams.get('tournament');
-   const rows=mid?await query('SELECT id,snapshot,changed FROM live_match WHERE id=? AND closed=0',mid).all():tid?await query("SELECT id,snapshot,changed FROM live_match WHERE closed=0 AND json_extract(snapshot,'$.tournament.id')=? ORDER BY changed DESC LIMIT 60",tid).all():mode==='feed'?await query(feedSQL,user).all():url.searchParams.has('home')?await db.prepare("SELECT id,snapshot,changed FROM live_match WHERE closed=0 ORDER BY json_extract(snapshot,'$.final'),changed DESC LIMIT 3").all():await db.prepare('SELECT id,snapshot,changed FROM live_match WHERE closed=0 ORDER BY changed DESC LIMIT 60').all();
+   const rows=mode==='players'?{results:[]}:mid?await query('SELECT id,snapshot,changed FROM live_match WHERE id=? AND closed=0',mid).all():tid?await query("SELECT id,snapshot,changed FROM live_match WHERE closed=0 AND json_extract(snapshot,'$.tournament.id')=? ORDER BY changed DESC LIMIT 60",tid).all():mode==='feed'?await query(feedSQL,user).all():url.searchParams.has('home')?await db.prepare("SELECT id,snapshot,changed FROM live_match WHERE closed=0 ORDER BY json_extract(snapshot,'$.final'),changed DESC LIMIT 3").all():await db.prepare('SELECT id,snapshot,changed FROM live_match WHERE closed=0 ORDER BY changed DESC LIMIT 60').all();
    const follows=(await query('SELECT kind,target FROM follows WHERE user=? LIMIT 1000',user).all()).results;
 
    const cols="SELECT p.id,p.handle,EXISTS(SELECT 1 FROM player_photo WHERE id=p.id) AS photo,COALESCE(a.name,p.handle) AS name FROM player p LEFT JOIN phone_account a ON a.player_id=p.id ";
@@ -61,7 +64,7 @@ export async function social(req,env){
     draws=list.results;
    }
    return reply({me:person||null,players,follows,draws,matches:rows.results.map(r=>{
-    const {scorer,slots,...score}=JSON.parse(r.snapshot);
+    const {source,invited,scorer,slots,...score}=JSON.parse(r.snapshot);
     return {id:r.id,changed:r.changed,...score};
    })});
   }
@@ -74,7 +77,9 @@ export async function social(req,env){
   if(!credential||!idOK(data.match)||!idOK(data.player))return reply({error:'Invalid approval.'},400);
   const row=await query('SELECT snapshot FROM live_match WHERE id=? AND owner=? AND closed=0',data.match,credential).first();
   if(!row)return reply({error:'Scorer access required.'},403);
-  const {slots,scorer}=JSON.parse(row.snapshot);
+  const {slots,scorer,invited={}}=JSON.parse(row.snapshot);
+  if(data.approved===true&&Object.entries(invited).some(([id,slot])=>(id===data.player)!==(slot===data.slot)))
+    return reply({error:'Slot reserved for another registered player.'},409);
   if(data.approved===true&&scorer&&(scorer.id===data.player||scorer.slot===data.slot)&&
       !(scorer.id===data.player&&scorer.slot===data.slot))return reply({error:'This roster assignment conflicts with the scorer profile.'},409);
   if(data.approved===true&&slots&&Object.keys(slots).length){
@@ -88,6 +93,15 @@ export async function social(req,env){
   return res.meta.changes?reply({saved:true}):reply({error:'Scorer access and a player request are required.'},403);
  }
  if(!person)return reply({error:'Create or restore your player profile first.'},401);
+ if(action==='visibility'){
+  if(typeof data.enabled!=='boolean')return reply({error:'Choose a visibility setting.'},400);
+  await query(data.enabled?'INSERT OR IGNORE INTO career_visibility VALUES(?)':'DELETE FROM career_visibility WHERE player_id=?',person.id).run();
+  return reply({saved:true});
+ }
+ if(action==='forget'&&idOK(data.link)){
+  await query('DELETE FROM career_result WHERE player_id=? AND link=?',person.id,data.link).run();
+  return reply({saved:true});
+ }
  if(action==='draw'&&idOK(data.id)&&Number.isSafeInteger(data.rev)&&data.rev>0){
   const draw=data.draw===null?null:cleanDraw(data.draw);
   if(!draw&&data.draw!==null)return reply({error:'Invalid draw.'},400);
@@ -116,7 +130,15 @@ export async function social(req,env){
  if(action==='playing'&&idOK(data.match)){
   if(!data.on){await query('DELETE FROM appearances WHERE match_id=? AND player_id=?',data.match,person.id).run();return reply({saved:true});}
   if(!await query('SELECT id FROM live_match WHERE id=? AND closed=0',data.match).first())return reply({error:'Match unavailable.'},404);
-  await query('INSERT OR IGNORE INTO appearances(match_id,player_id) VALUES(?,?)',data.match,person.id).run();return reply({saved:true});
+  await query('INSERT OR IGNORE INTO appearances(match_id,player_id) SELECT id,? FROM live_match WHERE id=? AND closed=0',person.id,data.match).run();
+  // The scorer selected this exact account and the player just opted in.
+  await query(`INSERT OR IGNORE INTO appearance_slot(match_id,player_id,slot)
+   SELECT l.id,a.player_id,j.value FROM live_match l JOIN appearances a ON l.id=a.match_id,
+     json_each(l.snapshot,'$.invited') j
+   WHERE l.id=? AND l.closed=0 AND a.player_id=? AND j.key=a.player_id
+   AND NOT EXISTS(SELECT 1 FROM manual_checkin x WHERE x.match_id=l.id AND x.player_id=a.player_id)`,data.match,person.id).run();
+  const confirmed=!!await query('SELECT slot FROM appearance_slot WHERE match_id=? AND player_id=?',data.match,person.id).first();
+  return reply({saved:true,confirmed});
  }
  if(action==='follow'&&idOK(data.target)&&['player','match','tournament'].includes(data.kind)){
   if(data.on){

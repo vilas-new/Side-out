@@ -5,6 +5,7 @@ const server=spawn(process.execPath,['hosting/local-server.mjs'],{stdio:'inherit
 let browser,p;
 const errors=[];
 (async()=>{
+ for(let i=0;i<60;i++){if(await fetch(base).then(r=>r.ok).catch(()=>false))break;await new Promise(resolve=>setTimeout(resolve,100));}
  browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium'});
  p=await browser.newPage({viewport:{width:320,height:700},isMobile:true,hasTouch:true});
  p.setDefaultTimeout(5000);p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());
@@ -24,6 +25,8 @@ const errors=[];
  assert.ok(await p.isVisible('[data-court=timeout]'));
  await click('[data-tab=tours]');await click('[data-tour=new]');
  await fill({title:'Open',name0:'Home',name1:'Visitors',p0_0:'Vilas',p1_0:'Jo',target:'3'});
+ assert.equal(await p.getAttribute('[name=p0_0]','data-player-id'),'');
+ await click('[data-roster-me="0"]');
  await p.selectOption('[name=best]','1');
  for(let i=2;i<4;i++){await click('[data-tour=add]');await fill({['name'+i]:'Team '+i,['p'+i+'_0']:'Player '+i});}
  await back();await p.reload();await click('[data-tab=tours]');await click('[data-tour=new]');

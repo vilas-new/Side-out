@@ -27,7 +27,7 @@ async function refresh(){
  }
  let html='';
  if(mode==='players'){
-  html=`<section class="card"><h2>Find players</h2><form id="find-players"><label>Name, handle or full mobile number<input name="handle" value="${esc(query)}"></label><p class="tag">Use 3+ letters, an Indian mobile number or a full international number. Number search is opt-in under Me.</p><button class="primary">Search</button></form><h3>${query?'Results':'Following'}</h3>${s.players.map(p=>`<div class="row">${p.photo?`<img class="portrait" src="${esc(host())}/api/photo/player/${esc(p.id)}" alt="">`:""}<div class="player-name"><b>${esc(p.name)}</b><small>@${esc(p.handle)}</small></div>${followButton(s,'player',p.id)}</div>`).join('')||`<p>${!s.me?'Sign in to search for players.':query?'No matching player found.':'Search for people you know to follow them.'}</p>`}</section>`;
+  html=`<section class="card"><h2>Find players</h2><form id="find-players"><label>Name, handle or full mobile number<input name="handle" value="${esc(query)}"></label><p class="tag">Use 3+ letters, an Indian mobile number or a full international number. Number search is opt-in under Me.</p><button class="primary">Search</button></form><h3>${query?'Results':'Following'}</h3>${s.players.map(p=>`<div class="row">${p.photo?`<img class="portrait" src="${esc(host())}/api/photo/player/${esc(p.id)}" alt="">`:""}<button type="button" data-social="career" data-target="${esc(p.id)}" class="player-name"><b>${esc(p.name)}</b><small>@${esc(p.handle)}</small></button>${followButton(s,'player',p.id)}</div>`).join('')||`<p>${!s.me?'Sign in to search for players.':query?'No matching player found.':'Search for people you know to follow them.'}</p>`}</section>`;
  }else{
   html=`<h2>${selected?'Match score':tid?'Tournament matches':mode==='feed'?'Your feed':'Discover matches'}</h2>`;
   for(const d of s.draws||[]){
@@ -36,7 +36,7 @@ async function refresh(){
   }
   for(const m of s.matches){
    const name=m.teams.join(' vs '),t=m.tournament;
-   html+=`<section class="card">${SideoutMedia.show(m,true)}<small>${m.final?'FINAL':'LIVE · SET '+m.set}</small><h2>${esc(name)}</h2><div class="mini-score">${m.points.join(' – ')}</div><p>Sets ${m.wins.join(' – ')} · Updated ${esc(new Date(m.changed).toLocaleTimeString())}</p>${t?`<p>${button(t.name,'tournament',`data-target="${t.id}"`)} ${followButton(s,'tournament',t.id)}</p>`:''}<div class="row">${followButton(s,'match',m.id)} ${selected?'':button('View score','match',`data-target="${m.id}"`)}${m.video&&validVideo(m.video)?`<a class="link" target="_blank" rel="noopener" href="${esc(m.video)}">Watch live</a>`:''}</div>${selected&&s.me?`<p>Check in and ask the scorer to confirm your lineup slot for stats in Me and activity in your player network.</p><div class="row">${button('I’m playing','join')}${button('Remove my check-in','leave')}</div>`:''}</section>`;
+   html+=`<section class="card">${SideoutMedia.show(m,true)}<small>${m.final?'FINAL':'LIVE · SET '+m.set}</small><h2>${esc(name)}</h2><div class="mini-score">${m.points.join(' – ')}</div><p>Sets ${m.wins.join(' – ')} · Updated ${esc(new Date(m.changed).toLocaleTimeString())}</p>${t?`<p>${button(t.name,'tournament',`data-target="${t.id}"`)} ${followButton(s,'tournament',t.id)}</p>`:''}<div class="row">${followButton(s,'match',m.id)} ${selected?'':button('View score','match',`data-target="${m.id}"`)}${m.video&&validVideo(m.video)?`<a class="link" target="_blank" rel="noopener" href="${esc(m.video)}">Watch live</a>`:''}</div>${selected&&s.me?`<p>Check in to link your stats and show this match in your player network. If the scorer picked your account, your slot confirms automatically. Otherwise ask them to confirm. Final stats stay in Me after sharing ends.</p><div class="row">${button('I’m playing','join')}${button('Remove my check-in','leave')}</div>`:''}</section>`;
   }
   if(!s.matches.length&&!s.draws?.length)html+=`<p class="card">${mode==='feed'?'Follow players, matches or tournaments in Discover. Matches with confirmed players in your network appear here.':'No published matches here yet.'}</p>`;
  }
@@ -69,8 +69,7 @@ document.addEventListener('click',async e=>{
    select.add(new Option('Choose lineup player',''));
    const choices=slots.filter(x=>!rows.some(r=>r.slot===x.slot)&&(!x.id||x.id===p.id||x.id.startsWith('local:')));
    for(const x of choices)select.add(new Option(x.label,x.slot));
-   const matches=choices.filter(x=>x.name.trim().toLowerCase()===p.name?.trim().toLowerCase());
-   const best=choices.find(x=>x.id===p.id)||(matches.length===1?matches[0]:null);
+   const best=choices.find(x=>x.id===p.id);
    if(best)select.value=String(best.slot);
    group.append(select);
   }else group.append(document.createTextNode(slots.find(x=>x.slot===p.slot)?.label||'Confirmed'));
@@ -92,15 +91,20 @@ document.addEventListener('click',async e=>{
  }catch(err){notice(err.message);}return;}
  const b=e.target.closest('[data-social]');if(!b)return;const a=b.dataset.social,acct=session();
  try{
- if(['feed','discover','players'].includes(a)){selected='';tid='';mode=a;await refresh();return;}
+ if(['feed','discover','players'].includes(a)){open('','',a);return;}
+ if(a==='career'&&acct){generation++;await SideoutPlayers.online(document.querySelector('#social-content'),b.dataset.target);return;}
  if(a==='match'){open(b.dataset.target);return;}
  if(a==='tournament'){open('',b.dataset.target);return;}
  if(!acct){window.SideoutAccount?.open();return;}
  if(a==='follow')await api('follow',{kind:b.dataset.kind,target:b.dataset.target,on:b.dataset.on==='true'});
- if(a==='join'||a==='leave'){await api('playing',{match:selected,on:a==='join'});notice(a==='join'?'Check-in sent to the scorer.':'Check-in removed.');}
+ if(a==='join'||a==='leave'){const check=await api('playing',{match:selected,on:a==='join'});notice(check.confirmed?'Roster confirmed. Stats will appear in Me.':a==='join'?'Check-in sent to the scorer.':'Check-in removed.');}
  await refresh();
  }catch(err){notice(err.message);}
 });
 setInterval(()=>{if(page==='social'&&mode!=='players'&&!document.hidden)refresh();},7000);
-window.SideoutSocial={open,resume:()=>open(selected,tid,mode),privateRequest:(path,body)=>api(path,body,session()?.token,host())};
+window.SideoutSocial={open,back(){
+ if(document.querySelector('#career')){open('','','players');return true;}
+ if(selected||tid){open('','','discover');return true;}
+ return false;
+},resume:()=>open(selected,tid,mode),privateRequest:(path,body)=>api(path,body,session()?.token,host())};
 })();

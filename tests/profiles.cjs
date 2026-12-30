@@ -16,3 +16,8 @@ console.log('PASS directory, separate names, linked team history, filtering and 
 games[1].teams[0].playerIds=['local:abc',null,null];
 assert.deepEqual(personalTotals(games,'local:abc',replay),{matches:1,points:2,sets:1,aces:1,blocks:0});
 assert.equal(personalTotals(games,'other',replay).matches,0);
+games[0].teams[0].playerIds=['local:abc','a'.repeat(32),'b'.repeat(32)];
+const byId=buildDirectory(games,{},'all',replay);
+assert.equal(byId.get('account:local:abc').totals.points,4);
+assert.equal(byId.get('account:local:abc').teams.size,2);
+assert.notEqual(byId.get('account:'+'a'.repeat(32)),byId.get('account:'+'b'.repeat(32)));

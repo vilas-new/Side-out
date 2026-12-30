@@ -17,12 +17,14 @@ function buildDirectory(matches,meta,filter,scoreMatch){
    team.players.forEach((name,i)=>{
     const n=normal(name),occurrence=(duplicates.get(n)||0)+1;
     duplicates.set(n,occurrence);
-    const entry=JSON.stringify([normal(team.name),n,occurrence]),id=meta[entry]?.linkedTo||entry;
+    const account=team.playerIds?.[i];
+    const entry=account?'account:'+account:JSON.stringify([normal(team.name),n,occurrence]);
+    const id=account?entry:meta[entry]?.linkedTo||entry;
     if(!profiles.has(id))profiles.set(id,{id,name,entries:new Map(),teams:new Set(),history:[],totals:{...blankStats(),sets:0,matches:0,points:0,average:'—'}});
     const p=profiles.get(id);
     p.entries.set(entry,{name,team:team.name,occurrence});
     p.teams.add(team.name);
-    if(entry===id)p.name=name;
+    if(entry===id&&!account)p.name=name;
     if(!include)return;
     const stats=r.stats[side][i],sets=r.setsPlayed[side][i];
     const played=sets>0;
@@ -68,25 +70,18 @@ window.SideoutMyStats=(remote=[])=>{
  const me=rosterIdentity()?.id||'';
  const total=personalTotals(games,me,replay);
  const links=JSON.parse(localStorage.getItem('sideout.live-links.v1')||'{}');
- const local=new Set(games.filter(m=>m.teams.some(t=>t.playerIds?.includes(me))).map(m=>links[m.id]?.id));
- for(const r of remote)if(!local.has(r.id)&&r.sets){
-  total.matches++;total.points+=r.points;total.sets+=r.sets;
+ const local=new Set(games.filter(m=>m.teams.some(t=>t.playerIds?.includes(me))).flatMap(m=>[m.id,links[m.id]?.id]).filter(Boolean));
+ for(const r of remote)if(!local.has(r.id)&&!local.has(r.source)&&r.sets){
+  total.matches++;total.points+=r.points;total.sets+=r.sets;total.aces+=r.aces||0;total.blocks+=r.blocks||0;
  }
  return total;
 };
 function linkMe(teams){
- const seen=new Set(),me=rosterIdentity(),hits=[];
- for(const team of teams)team.players.forEach((p,i)=>{
-  if(me&&normal(p)===normal(me.name))hits.push([team,i]);
- });
+ const seen=new Set();
  for(const team of teams)for(const id of team.playerIds||[]){
   if(!id)continue;
   if(seen.has(id)){notice('A linked player can only appear once. Check the teams.');return false;}
   seen.add(id);
- }
- if(me&&!seen.has(me.id)&&hits.length===1){
-  const [team,i]=hits[0];
-  if(!team.playerIds[i]||team.playerIds[i]===localStorage.getItem('sideout.device-player.v1'))team.playerIds[i]=me.id;
  }
  return true;
 }
@@ -118,7 +113,9 @@ document.addEventListener('click',e=>{
  const fields=form.id==='setup'?rosterFields(form,side):Array.from({length:12},(_,i)=>form.elements['p'+side+'_'+i]);
  const existing=Array.from(form.querySelectorAll('[data-player-id]')).find(f=>f.dataset.playerId===me.id&&f.value.trim());
  if(existing){notice('You are already in this match.');return;}
- const field=fields.find(f=>!f.dataset.playerId&&normal(f.value)===normal(me.name))||fields.find(f=>!f.value.trim());
+ const same=fields.filter(f=>!f.dataset.playerId&&normal(f.value)===normal(me.name));
+ if(same.length>1)return notice('Two names match. Clear your own slot and use Add me, then enter the other name.');
+ const field=same[0]||fields.find(f=>!f.value.trim());
  if(!field)return notice('All player slots are filled.');
  field.value=me.name;field.dataset.identityName=me.name.trim();field.dataset.playerId=me.id;
  const bench=field.closest('details');if(bench)bench.open=true;
@@ -127,7 +124,7 @@ document.addEventListener('click',e=>{
 let filter='all',selected='',other='',query='',directory=new Map();
 const meta=()=>JSON.parse(localStorage.getItem(PROFILE_KEY)||'{}');
 const options=(values,chosen)=>values.map(([v,l])=>`<option value="${esc(v)}"${chosen===v?' selected':''}>${esc(l)}</option>`).join('');
-const rowName=p=>`${p.name} · ${Array.from(p.teams).join(', ')}${p.entries.get(p.id)?.occurrence>1?' #'+p.entries.get(p.id).occurrence:''}`;
+const rowName=p=>`${p.name}${p.id.startsWith('account:')?' · ID '+p.id.slice(-6):''} · ${Array.from(p.teams).join(', ')}${p.entries.get(p.id)?.occurrence>1?' #'+p.entries.get(p.id).occurrence:''}`;
 function saveMetadata(value){
  try{localStorage.setItem(PROFILE_KEY,JSON.stringify(value));return true;}
  catch{notice('Phone storage is unavailable. Profile changes could not be saved.');return false;}
@@ -143,14 +140,14 @@ function draw(){
  const list=Array.from(directory.values()).sort((a,b)=>a.name.localeCompare(b.name)||rowName(a).localeCompare(rowName(b)));
  let html=`<section class="hero"><div class="eyebrow">PLAYER DIRECTORY</div><h1>${p?esc(p.name):'Players'}</h1><p>${p?esc(Array.from(p.teams).join(' · ')):'Career totals from matches saved on this phone.'}</p></section><div class="row">${btn('Back to scoring','profile-exit')}${p?btn('All players','profile-list'):''}</div>`;
  if(!p){
-  html+=`<section class="card"><label>Search players or teams<input id="profile-search" type="search" value="${esc(query)}"></label><div id="profile-results"></div></section>`;
+  html+=`<button class="wide primary" data-ui="online-players">Find online players &amp; compare</button><section class="card"><label>Search players or teams<input id="profile-search" type="search" value="${esc(query)}"></label><div id="profile-results"></div></section>`;
   root.innerHTML=html;showResults();return;
  }
  html+=`<section class="card"><div class="cols"><label>Include matches<select id="profile-filter">${options([['all','All matches'],['friendly','Friendly only'],['tournament','Tournaments only']],filter)}</select></label><label>Compare with<select id="profile-compare">${options([['','Choose a player'],...list.filter(q=>q.id!==p.id).map(q=>[q.id,rowName(q)])],other)}</select></label></div><div class="scroll"><table><thead><tr><th>Statistic</th><th>${esc(p.name)}</th>${other&&directory.has(other)?`<th>${esc(rowName(directory.get(other)))}</th>`:''}</tr></thead><tbody>${Object.entries(statLabels).map(([k,l])=>`<tr><td>${l}</td><td>${p.totals[k]}</td>${other&&directory.has(other)?`<td>${directory.get(other).totals[k]}</td>`:''}</tr>`).join('')}</tbody></table></div></section>`;
  html+=`<details class="card"><summary>Profile details</summary><form id="profile-edit"><label>Playing position<select name="position">${options([['','Unspecified'],...standardPositions.map(s=>[s,s])],profile.position||'')}</select></label><label>Height in cm<input type="number" name="height" min="40" max="280" value="${esc(profile.height||'')}"></label><label>Player card sharing<select name="visibility">${options([['private','Private'],['share','Allow sharing this card']],profile.visibility||'private')}</select></label><p class="tag">Match scorecards still show lineup names and rally stats.</p><button>Save profile</button></form></details>`;
  if(profile.visibility==='share')html+=btn('Share player card','profile-share');
  html+=`<section class="card"><h2>Match history</h2>${p.history.map(h=>`<div class="log"><b>${esc(h.team)} vs ${esc(h.opponent)}</b><div>${h.isTournament?'Tournament':'Friendly'} · ${h.finished?'Final':'In progress'} · ${h.played?h.stats.Attack+h.stats.Block+h.stats.Ace+' pts':'On roster'}</div><button type="button" data-profile-match="${esc(h.id)}">Open scorecard</button></div>`).join('')||'<p>No matches for this filter.</p>'}</section>`;
- const available=list.filter(q=>q.id!==p.id&&q.entries.size===1&&!p.history.some(h=>q.history.some(j=>j.id===h.id)));
+ const available=list.filter(q=>!q.id.startsWith('account:')&&q.id!==p.id&&q.entries.size===1&&!p.history.some(h=>q.history.some(j=>j.id===h.id)));
  html+=`<details><summary>Team history</summary><p>${esc(Array.from(p.teams).join(', '))}</p>${Array.from(p.entries).filter(([k])=>k!==p.id).map(([k,v])=>`<button type="button" data-profile-unlink="${esc(k)}">Separate ${esc(v.team)} entry</button>`).join('')}${available.length?`<form id="profile-link"><label>Another roster entry for this same player<select required name="entry">${options([['','Choose player and team'],...available.map(q=>[q.id,rowName(q)])],'')}</select></label><button>Link team history</button></form>`:''}</details>`;
  root.innerHTML=html;
 }
@@ -189,7 +186,7 @@ document.addEventListener('submit',e=>{
   const entry=data.get('entry');
   const all=buildDirectory(games,s,'all',replay);
   const source=all.get(entry),target=all.get(selected);
-  if(!source||!target||source.id===target.id||source.entries.size!==1)return;
+  if(!source||!target||entry.startsWith('account:')||source.id===target.id||source.entries.size!==1)return;
   const matchIds=new Set(target.history.map(h=>h.id));
   if(source.history.some(h=>matchIds.has(h.id)))return notice('Both entries appear in one match. Keep them separate.');
   if(!confirm(`Link ${rowName(source)} to ${rowName(target)}?`))return;
@@ -199,5 +196,5 @@ document.addEventListener('submit',e=>{
  }
  if(saveMetadata(s)){draw();notice('Profile saved.');}
 });
-window.SideoutProfiles={open};
+window.SideoutProfiles={open,back(){if(!selected)return false;selected='';other='';draw();return true;}};
 })();

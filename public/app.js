@@ -25,7 +25,7 @@ function teamFields(label,side,saved,team){
  return `<section class="card"><h2>${label} side</h2>
  ${saved.length?`<label>Reuse a team<select data-roster="${side}"><option value="">New team</option>${options}</select></label>`:''}
  <label>Team name<input required maxlength="45" name="team${side}" value="${esc(team?.name||'')}" placeholder="${label} team"></label>
- <button type="button" data-roster-me="${side}">Add me</button><p class="sub">The first six names start in serving order.</p><div class="cols">${fields.slice(0,6).join('')}</div>
+ <button type="button" data-roster-me="${side}">Add me</button> <button type="button" data-pick-account="${side}">Find player</button><p class="sub">The first six names start in serving order.</p><div class="cols">${fields.slice(0,6).join('')}</div>
  <details data-bench="${side}" ${players.length>6?'open':''}><summary>Bench players</summary><div class="cols">${fields.slice(6).join('')}</div></details></section>`;
 }
 
@@ -61,7 +61,7 @@ root.addEventListener('submit',e=>{
 });
 
 function createMatch(teams,rules,video='',context={}){
- const m={...context,id:token(),secret:token(),rev:1,teams:teams.map(t=>({...t,players:[...t.players]})),video,rules:{...rules},events:[]};
+ const m={...context,creator:window.SideoutAccount?.session()?.id||null,id:token(),secret:token(),rev:1,teams:teams.map(t=>({...t,players:[...t.players]})),video,rules:{...rules},events:[]};
  games.unshift(m);
  if(!persist())return null;
  if(m.tournamentId)window.SideoutLive?.newFixture(m);
@@ -76,11 +76,18 @@ function removeMatches(ids){
 }
 function watchURL(m){return location.origin+location.pathname+'?watch='+m.id;}
 function match(m,viewer=false){
+ const restricted=!viewer&&m.tournamentId&&!SideoutTournament.mayManage(m);
+ if(restricted)viewer=true;
  const r=replay(m), names=m.teams.map(t=>esc(t.name)),set=r.sets.length+(r.finished?0:1);
  const status=viewer?'SPECTATOR VIEW':'MATCH DESK';
  const winner='winner' in r?r.winner:(r.wins[0]>r.wins[1]?0:1);
  const title=r.finished?(winner==null?'Match abandoned':`${names[winner]} wins`): `Set ${set}`;
  let html=SideoutMedia.show(m)+`<section class="board"><div class="eyebrow">${status} · ${r.finished?'FINAL':'LIVE'}</div><h1>${title}</h1><div class="score">${names.map((n,i)=>`<div><span>${n}</span><b>${r.points[i]}</b><small>${r.wins[i]} SETS</small></div>`).join('')}</div><footer>${r.finished?esc(r.outcome||'Match complete'):`Serving · ${names[r.serve]} · ${esc(m.teams[r.serve].players[r.order[r.serve]])}`}</footer></section>`;
+ if(restricted)html+='<p class="tag">Sign in as the tournament organiser to score this fixture.</p>';
+ if(r.finished&&r.winner!=null){
+  const best=topScorers(m,r);
+  if(best.length)html+='<section class="card"><small>TOP SCORER'+(best.length>1?'S':'')+'</small><h2>'+best.map(p=>esc(p.name)+' · '+esc(p.team)).join(' / ')+'</h2><b>'+best[0].points+' pts'+(best.length>1?' each':'')+'</b></section>';
+ }
  if(!viewer&&!r.finished){
  const side=type==='Error'?1-pick:pick;
  const players=pick===null?[]:(r.lineups?.[side]||m.teams[side].players.map((_,i)=>i));
@@ -103,7 +110,7 @@ function match(m,viewer=false){
 }
 function render(){pick=null;type=null;if(page==='setup')setup();else match(current());}
 function syncStatus(){const el=document.querySelector('#sync');if(el)el.textContent=published?'Score shared on this network.':'Saved on this phone. Waiting to share.';}
-function change(fn){const m=current(),n=replay(m).sets.length,count=m.events.length;fn(m);m.rev++;published=false;persist();render();sync();
+function change(fn){const m=current();if(window.SideoutTournament?.isMatchLocked(m))return notice('This fixture is locked.');const n=replay(m).sets.length,count=m.events.length;fn(m);m.rev++;published=false;persist();render();sync();
  const r=replay(m),p=r.sets[r.sets.length-1];
  if(r.sets.length>n)notice(`Set ${r.sets.length}: ${m.teams[p[0]>p[1]?0:1].name} won ${p.join(' – ')}`);
  else if(m.events.length>count&&m.events[m.events.length-1].kind==='timeout')notice('Timeout recorded.');}
@@ -139,16 +146,23 @@ root.addEventListener('click',e=>{
  if(action==='back'){if(type)type=null;else pick=null;}
  match(current());
 });
+function topScorers(m,r){
+ const rows=m.teams.flatMap((t,i)=>t.players.map((name,j)=>{
+  const s=r.stats[i][j];return {name,team:t.name,points:s.Attack+s.Ace+s.Block};
+ }));
+ const high=Math.max(...rows.map(p=>p.points));
+ return rows.filter(p=>high>0&&p.points===high);
+}
 function shareResult(){
  const m=current(),r=replay(m);
- const top=m.teams.flatMap((t,i)=>t.players.map((p,j)=>{const s=r.stats[i][j];return [s.Attack+s.Block+s.Ace,p];})).sort((x,y)=>y[0]-x[0])[0];
- const text=`${m.teams[0].name} ${r.wins[0]} - ${r.wins[1]} ${m.teams[1].name}\nSets: ${r.sets.map(s=>s.join('-')).join(', ')}${top&&top[0]?`\nTop scorer: ${top[1]} (${top[0]})`:''}`;
+ const top=r.winner==null?[]:topScorers(m,r);
+ const text=`${m.teams[0].name} ${r.wins[0]} - ${r.wins[1]} ${m.teams[1].name}\nSets: ${r.sets.map(s=>s.join('-')).join(', ')}${top.length?`\nTop scorer${top.length>1?'s':''} · ${top.map(p=>p.name+' ('+p.team+')').join(', ')} · ${top[0].points} pts`:''}`;
  if(window.SideoutDevice)SideoutDevice.share(text);else if(navigator.share)navigator.share({text}).catch(()=>{});else window.open('https://wa.me/?text='+encodeURIComponent(text));
 }
 async function sync(){
  const m=current();if(m&&!view)window.SideoutLive?.update(m);
  if(onPhone||location.port!=='8787'||!m||syncing||view)return;syncing=true;
- const rev=m.rev,{secret,...data}=m;data.teams=m.teams.map(({name,players})=>({name,players}));
+ const rev=m.rev,{secret,creator,...data}=m;data.teams=m.teams.map(({name,players})=>({name,players}));
  try{const res=await fetch('/api/'+m.id,{method:'PUT',headers:{'Content-Type':'application/json','X-Match-Key':secret},body:JSON.stringify(data)});published=res.ok&&id===m.id&&m.rev===rev;if(res.status===409)notice('A newer score exists. Use the original scoring phone.');}catch{published=false;}finally{syncing=false;syncStatus();}
 }
 async function watch(){try{const res=await fetch('/api/'+encodeURIComponent(view),{cache:'no-store'});if(!res.ok)throw Error();const data=await res.json();if(latest!==data.rev){match(data,true);latest=data.rev;}document.querySelector('#notice').textContent='';}catch{document.querySelector('#notice').textContent=latest?'Disconnected · showing last received score':'Waiting for the scorer to share this match…';}}

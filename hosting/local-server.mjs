@@ -19,7 +19,7 @@ http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://'+req.headers.host);
  if(/^\/(api\/|rooms(?:\/|$)|m\/)/.test(url.pathname)){
    const chunks=[];let size=0;
-   for await(const chunk of req){size+=chunk.length;if(size>160000){res.writeHead(413);res.end();return;}chunks.push(chunk);}
+   for await(const chunk of req){size+=chunk.length;if(size>(url.pathname==="/api/social/backup"?1500000:160000)){res.writeHead(413);res.end();return;}chunks.push(chunk);}
    const request=new Request(url,{method:req.method,headers:{...req.headers,'cf-connecting-ip':req.socket.remoteAddress},...(chunks.length?{body:Buffer.concat(chunks)}:{})});
    const out=await service.fetch(request,env);const replyHeaders=Object.fromEntries(out.headers);
    if(req.headers.origin==='https://appassets.androidplatform.net' && req.method==='OPTIONS')replyHeaders['Access-Control-Allow-Private-Network']='true';

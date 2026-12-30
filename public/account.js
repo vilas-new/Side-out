@@ -110,6 +110,7 @@
   if(a){
    const stats=root.querySelector('.stats-strip'),note=document.createElement('p');
    note.className='tag';note.textContent='Checking confirmed matches…';stats.after(note);
+   const updateCareer=SideoutPlayers.me(note,a.id);
    const api=window.SideoutSocial.privateRequest;
    const load=async()=>{
     if(!stats.isConnected||a.id!==session()?.id)return;
@@ -118,15 +119,16 @@
      if(!stats.isConnected||a.id!==session()?.id)return;
      const total=SideoutMyStats(data.matches);
      stats.querySelectorAll('b').forEach((el,i)=>el.textContent=[total.matches,total.points,total.sets][i]);
-     note.textContent='Includes local matches and confirmed appearances in shared matches. You must play a rally for a set to count.';
-    }catch{note.textContent='Could not refresh confirmed matches.';}
+     note.textContent='Local and confirmed matches, including live scores. A set counts after one rally on court.';
+     await updateCareer(data.matches);
+    }catch{note.textContent='Could not refresh confirmed matches.';updateCareer(null);}
     if(stats.isConnected)setTimeout(load,15000);
    };
    load();
    api('lookup').then(data=>{
     if(!stats.isConnected||!data.available)return;
     const label=document.createElement('label');label.className='check';
-    label.innerHTML='<input type="checkbox"> Allow signed-in players to find me by my full WhatsApp number';
+    label.innerHTML='<input type="checkbox" id="show-phone"> Allow signed-in players to find me by my full WhatsApp number';
     const box=label.firstChild;box.checked=data.enabled;
     box.onchange=async()=>{
      box.disabled=true;
@@ -189,7 +191,7 @@
   if(a==='wa'){whatsapp(button);return;}
   if(a==='retry'){start();return;}
   if(a==='device'){draft={};profile('device');return;}
-  if(!['logout','delete'].includes(a)||!session()||!confirm(a==='delete'?'Permanently delete your online player profile and follows?':'Sign out on this device?'))return;
+  if(!['logout','delete'].includes(a)||!session()||!confirm(a==='delete'?'Permanently delete your online profile, saved finals, backup and follows?':'Sign out on this device?'))return;
   try{
    if(a==='logout')await request('logout',{},session().token);
    else {const res=await fetch(host()+'/api/social/delete',{method:'POST',headers:{Authorization:'Bearer '+session().token,'Content-Type':'application/json'},body:'{}'});if(!res.ok)throw Error('Could not delete the profile.');}

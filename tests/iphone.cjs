@@ -45,7 +45,7 @@ let browser;
  await scorer.locator('[name=best]').selectOption('1');await scorer.getByRole('button',{name:'Start match'}).click();
  await scorer.getByText('Share score online',{exact:true}).click();assert.equal(await scorer.locator('[data-live-code]').count(),0);await scorer.locator('[data-live-action=start]').click();await scorer.locator('[data-live-action=share]').waitFor();
  await player.locator('[data-ui=discover]').click();await player.locator('[data-social=discover]').click();await player.locator('[data-social=match]').click();await player.locator('[data-social=join]').click();await player.getByText('Check-in sent to the scorer.').waitFor();
- await scorer.locator('[data-checkins]').click();await scorer.getByRole('button',{name:'Confirm @'+handle}).click();await scorer.locator('.requests').getByText('Remove confirmation',{exact:false}).waitFor();
+ await scorer.locator('[data-checkins]').click();await scorer.locator('.requests select').selectOption('0');await scorer.getByRole('button',{name:'Confirm @'+handle}).click();await scorer.locator('.requests').getByText('Remove confirmation',{exact:false}).waitFor();
  await fan.locator('[data-social=feed]').click();await fan.getByRole('heading',{name:'Eagles vs Falcons'}).waitFor();await fan.locator('[data-social=match]').click();
  async function point(){for(const step of ['pick:0','type:Attack','player:0'])await scorer.locator('[data-act="'+step+'"]').click();}
  await point();await fan.getByText('1 – 0',{exact:true}).waitFor({timeout:20000});await point();await fan.getByText('FINAL',{exact:true}).waitFor({timeout:20000});

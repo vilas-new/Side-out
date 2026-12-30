@@ -124,3 +124,18 @@ input[type=file]{padding:9px;font-size:.85rem}input::file-selector-button{backgr
 #pregame select,.requests select,#link-slot{max-width:100%;min-width:0}
 #room-create textarea{min-height:7rem}
 #social-content,.requests,#pregame,.draw-grid,.log{overflow-wrap:anywhere}
+
+/* Account-linked profiles */
+button.player-name{text-align:left;flex:1 1 110px;white-space:normal}
+.career-table{width:100%;font-variant-numeric:tabular-nums}
+.career-table th,.career-table td{white-space:normal;overflow-wrap:anywhere;text-align:right;padding:11px 6px}
+.career-table th:first-child,.career-table td:first-child{text-align:left;min-width:88px}
+.career-table th{color:var(--accent)}
+.form-line{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}
+.form-line>div{flex:1 0 54px;background:#17263b;border-radius:12px;padding:9px 4px;text-align:center}
+.form-line b,.form-line small{display:block;overflow-wrap:anywhere}
+.form-line b{color:var(--accent);margin:4px 0}
+.roster-search{padding:12px;background:#17263b;border-radius:12px;margin:12px 0}
+.roster-search button,#opponent button{margin-top:6px;overflow-wrap:anywhere;white-space:normal}
+#career h2,#career small,[data-metrics],#backup{overflow-wrap:anywhere}
+#backup button{margin:4px 0}

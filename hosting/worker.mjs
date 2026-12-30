@@ -20,11 +20,23 @@ function validate(x,player){
         if(!x.slots||typeof x.slots!=='object'||Array.isArray(x.slots))return null;
         for(const [key,value] of Object.entries(x.slots)){
             if(!/^(?:[0-9]|1[0-9]|2[0-3])$/.test(key)||!value||!score(value.points)||!score(value.sets)||value.sets>5)return null;
-            slots[key]={points:value.points,sets:value.sets};
+            const row=slots[key]={points:value.points,sets:value.sets};
+            if(value.attacks!=null){
+                if(![value.attacks,value.blocks,value.aces,value.errors].every(score)||
+                   value.attacks+value.blocks+value.aces!==value.points)return null;
+                for(const k of ['attacks','blocks','aces','errors'])row[k]=value[k];
+                if(x.final&&[0,1].includes(x.winner))row.won=x.winner===Math.floor(+key/12);
+            }
         }
     }
     const scorer=player&&Number.isInteger(x.selfSlot)&&slots[x.selfSlot]?{id:player.id,slot:x.selfSlot}:null;
-    return {scorer,slots,venue:typeof x.venue==="string"?x.venue.trim().slice(0,140):"",banner:x.banner===true,tournament,video,rev:x.rev,teams:x.teams,points:x.points,wins:x.wins,final:x.final,set:x.set};
+    const invited={};
+    for(const [slot,id] of Object.entries(x.invited||{})){
+        if(!Object.hasOwn(slots,slot)||typeof id!=='string'||!/^[a-f0-9]{32}$/.test(id)||Object.hasOwn(invited,id))return null;
+        if(scorer?.id!==id&&scorer?.slot!==+slot)invited[id]=+slot;
+    }
+    const source=typeof x.source==='string'&&/^[a-f0-9]{32}$/.test(x.source)?x.source:null;
+    return {source,invited,scorer,slots,venue:typeof x.venue==="string"?x.venue.trim().slice(0,140):"",banner:x.banner===true,tournament,video,rev:x.rev,teams:x.teams,points:x.points,wins:x.wins,final:x.final,set:x.set};
 }
 const escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function page(s,at,id){

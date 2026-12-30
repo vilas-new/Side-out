@@ -38,7 +38,7 @@ function snapshot(m){
     const player=window.SideoutAccount?.session()?.id;
     const side=player?m.teams.findIndex(t=>t.playerIds?.includes(player)):-1;
     const selfSlot=side<0?null:side*12+m.teams[side].playerIds.indexOf(player);
-    return {source:m.id,invited,winner:r.winner,slots,selfSlot,venue:m.venue||t?.venue||'',banner:!!SideoutMedia.cover(m),tournament:t?{id:t.id,name:t.name}:null,video:m.video||'',rev:m.rev,teams:m.teams.map(t=>t.name),points:r.points,wins:r.wins,final:r.finished,set:r.sets.length+(r.finished?0:1)};
+    return {source:m.id,invited,winner:r.winner,umpire:m.umpire?.id||null,endedEarly:!!r.outcome,slots,selfSlot,venue:m.venue||t?.venue||'',banner:!!SideoutMedia.cover(m),tournament:t?{id:t.id,name:t.name}:null,video:m.video||'',rev:m.rev,teams:m.teams.map(t=>t.name),points:r.points,wins:r.wins,final:r.finished,set:r.sets.length+(r.finished?0:1)};
 }
 function saveLink(id,value){
     const all=read(linkKey);

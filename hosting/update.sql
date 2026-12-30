@@ -88,3 +88,90 @@ WHEN NEW.approved=0 AND OLD.approved=1
 BEGIN INSERT OR IGNORE INTO manual_checkin VALUES(NEW.match_id,NEW.player_id); END;
 CREATE TRIGGER IF NOT EXISTS clear_manual_checkins AFTER UPDATE OF closed ON live_match
 WHEN NEW.closed=1 BEGIN DELETE FROM manual_checkin WHERE match_id=NEW.id; END;
+
+-- An account can play and officiate. Pausing the listing preserves prior duties.
+CREATE TABLE IF NOT EXISTS umpire_profile(
+ player_id TEXT PRIMARY KEY REFERENCES player(id) ON DELETE CASCADE,
+ active INTEGER NOT NULL CHECK(active IN (0,1))
+);
+CREATE TABLE IF NOT EXISTS umpire_duty(
+ link TEXT PRIMARY KEY REFERENCES live_match(id) ON DELETE CASCADE,
+ source TEXT UNIQUE NOT NULL,
+ official TEXT NOT NULL REFERENCES umpire_profile(player_id) ON DELETE CASCADE,
+ state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','accepted','declined')),
+ assigned INTEGER NOT NULL, completed INTEGER, locked INTEGER NOT NULL DEFAULT 0,
+ teams TEXT NOT NULL, event TEXT, wins TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS umpire_history ON umpire_duty(official,state,completed);
+CREATE TABLE IF NOT EXISTS umpire_vote(
+ link TEXT NOT NULL REFERENCES umpire_duty(link) ON DELETE CASCADE,
+ voter TEXT NOT NULL REFERENCES player(id) ON DELETE CASCADE,
+ rating INTEGER NOT NULL CHECK(typeof(rating)='integer' AND rating BETWEEN 1 AND 10),
+ PRIMARY KEY(link,voter)
+);
+CREATE INDEX IF NOT EXISTS umpire_voter ON umpire_vote(voter,link);
+-- Freeze the voters at close, before live check-ins disappear. Re-sharing a
+-- scorecard must not move the votes or add participants to a previous duty.
+CREATE TABLE IF NOT EXISTS umpire_participant(
+ link TEXT NOT NULL REFERENCES umpire_duty(link) ON DELETE CASCADE,
+ voter TEXT NOT NULL REFERENCES player(id) ON DELETE CASCADE,
+ PRIMARY KEY(link,voter)
+);
+CREATE INDEX IF NOT EXISTS umpire_participant_player ON umpire_participant(voter,link);
+CREATE TRIGGER IF NOT EXISTS umpire_keep_voters BEFORE UPDATE OF closed ON live_match
+WHEN NEW.closed=1 AND OLD.closed=0 AND EXISTS(SELECT 1 FROM umpire_duty WHERE link=OLD.id AND completed IS NOT NULL)
+BEGIN
+ INSERT OR IGNORE INTO umpire_participant(link,voter)
+ SELECT s.link,s.player_id FROM linked_score s JOIN player p ON p.id=s.player_id WHERE s.link=OLD.id
+ AND json_extract(s.snapshot,'$.slots."'||s.slot||'".sets')>0;
+END;
+-- Never trust a request's player id or a client-supplied list of eligible voters.
+CREATE VIEW IF NOT EXISTS umpire_eligible AS
+ SELECT d.link,d.official,s.player_id AS voter
+ FROM umpire_duty d JOIN linked_score s ON s.link=d.link
+ WHERE d.state='accepted' AND d.completed IS NOT NULL AND d.official<>s.player_id
+ AND json_extract(s.snapshot,'$.slots."'||s.slot||'".sets')>0
+ UNION ALL
+ SELECT d.link,d.official,c.voter FROM umpire_duty d
+ JOIN umpire_participant c ON c.link=d.link
+ WHERE d.state='accepted' AND d.completed IS NOT NULL AND d.official<>c.voter;
+CREATE VIEW IF NOT EXISTS umpire_summary AS
+ SELECT u.player_id AS id,u.active,p.handle,coalesce(a.name,p.handle) AS name,
+ (SELECT count(*) FROM umpire_duty d WHERE d.official=u.player_id AND d.state='accepted' AND d.completed IS NOT NULL) AS matches,
+ (SELECT count(*) FROM umpire_eligible e JOIN umpire_vote v ON v.link=e.link AND v.voter=e.voter WHERE e.official=u.player_id) AS votes,
+ (SELECT round(avg(v.rating),1) FROM umpire_eligible e JOIN umpire_vote v ON v.link=e.link AND v.voter=e.voter WHERE e.official=u.player_id) AS average
+ FROM umpire_profile u JOIN player p ON p.id=u.player_id LEFT JOIN phone_account a ON a.player_id=p.id;
+-- Invitations are created only by the authenticated score publishing path.
+-- Keeping them inside the write prevents late or rejected score revisions from changing a duty.
+CREATE VIEW IF NOT EXISTS umpire_invitation AS
+ SELECT l.id AS link, coalesce(json_extract(l.snapshot,'$.source'),l.id) AS source,
+ u.player_id AS official,l.changed AS assigned,json_extract(l.snapshot,'$.teams') AS teams,
+ json_extract(l.snapshot,'$.tournament.name') AS event,json_extract(l.snapshot,'$.wins') AS wins,
+ CASE WHEN json_extract(l.snapshot,'$.playedFinal')=1 THEN l.changed END AS completed,
+ json_extract(l.snapshot,'$.final') AS locked
+ FROM live_match l JOIN umpire_profile u ON u.player_id=json_extract(l.snapshot,'$.umpire')
+ WHERE l.closed=0 AND u.active=1
+ AND NOT EXISTS(SELECT 1 FROM umpire_duty d WHERE d.source=coalesce(json_extract(l.snapshot,'$.source'),l.id))
+ AND NOT EXISTS(
+  SELECT 1 FROM linked_score s WHERE s.link=l.id AND s.player_id=u.player_id);
+CREATE TRIGGER IF NOT EXISTS umpire_first AFTER INSERT ON live_match
+WHEN NEW.closed=0 AND json_extract(NEW.snapshot,'$.umpire') IS NOT NULL
+BEGIN
+ INSERT OR IGNORE INTO umpire_duty(link,source,official,assigned,teams,event,wins,completed,locked)
+ SELECT * FROM umpire_invitation WHERE link=NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS umpire_change AFTER UPDATE OF snapshot ON live_match
+WHEN NEW.closed=0 AND (json_extract(NEW.snapshot,'$.umpire') IS NOT NULL OR EXISTS(SELECT 1 FROM umpire_duty WHERE link=NEW.id))
+BEGIN
+ DELETE FROM umpire_duty WHERE link=NEW.id AND locked=0 AND json_type(NEW.snapshot,'$.umpire') IS NOT NULL
+ AND official IS NOT json_extract(NEW.snapshot,'$.umpire');
+ INSERT OR IGNORE INTO umpire_duty(link,source,official,assigned,teams,event,wins,completed,locked)
+ SELECT * FROM umpire_invitation WHERE link=NEW.id AND json_extract(OLD.snapshot,'$.final')=0
+ AND NOT EXISTS(SELECT 1 FROM umpire_duty WHERE link=NEW.id);
+ UPDATE umpire_duty SET
+  completed=CASE WHEN json_extract(NEW.snapshot,'$.playedFinal')=1 THEN coalesce(completed,NEW.changed) END,
+  wins=json_extract(NEW.snapshot,'$.wins'),locked=max(locked,json_extract(NEW.snapshot,'$.final'))
+ WHERE link=NEW.id AND (json_extract(NEW.snapshot,'$.final')=1 OR completed IS NOT NULL);
+END;
+CREATE TRIGGER IF NOT EXISTS umpire_close AFTER UPDATE OF closed ON live_match
+WHEN NEW.closed=1 BEGIN DELETE FROM umpire_duty WHERE link=NEW.id AND completed IS NULL; END;

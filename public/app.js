@@ -31,7 +31,7 @@ function teamFields(label,side,saved,team){
 
 function setup(previous){
  const saved=savedTeams();
- root.innerHTML=`<section class="hero"><div class="eyebrow">MATCH SETUP</div><h1>${previous?'Rematch':'Quick match'}</h1><p>${previous?'Review the teams and start the next match.':'Pick your sides and take the court.'}</p></section>${competitionMenu()}<form id="setup"><div class="cols teams">${['Home','Away'].map((label,i)=>teamFields(label,i,saved,previous?.teams[i])).join('')}</div><section class="card"><h2>Match rules</h2><div class="cols"><label>Match length<select name="best"><option value="1">One set</option><option value="3" selected>Best of 3</option><option value="5">Best of 5</option></select></label><label>Rotation<select name="rotate"><option value="yes">With rotation</option><option value="no">Without rotation</option></select></label><label>Points per set<input name="target" type="number" min="1" max="99" value="25" required></label><label>Deciding set points<input name="decider" type="number" min="1" max="99" value="15" required></label><label>First serve<select name="first"><option value="0">Home side</option><option value="1">Away side</option></select></label></div><p class="tag">Win by two. First serve alternates between sets.</p></section>${SideoutMedia.fields(previous)}<details><summary>Optional live video</summary><label>YouTube Live link<input name="video" type="url" placeholder="https://www.youtube.com/watch?v=…"></label></details><button class="primary wide">Start match</button></form>${library()}`;
+ root.innerHTML=`<section class="hero"><div class="eyebrow">MATCH SETUP</div><h1>${previous?'Rematch':'Quick match'}</h1><p>${previous?'Review the teams and start the next match.':'Pick your sides and take the court.'}</p></section>${competitionMenu()}<form id="setup"><div class="cols teams">${['Home','Away'].map((label,i)=>teamFields(label,i,saved,previous?.teams[i])).join('')}</div><section class="card"><h2>Match rules</h2><div class="cols"><label>Match length<select name="best"><option value="1">One set</option><option value="3" selected>Best of 3</option><option value="5">Best of 5</option></select></label><label>Rotation<select name="rotate"><option value="yes">With rotation</option><option value="no">Without rotation</option></select></label><label>Points per set<input name="target" type="number" min="1" max="99" value="25" required></label><label>Deciding set points<input name="decider" type="number" min="1" max="99" value="15" required></label><label>First serve<select name="first"><option value="0">Home side</option><option value="1">Away side</option></select></label></div><p class="tag">Win by two. First serve alternates between sets.</p></section>${SideoutUmpires.picker(null)}${SideoutMedia.fields(previous)}<details><summary>Optional live video</summary><label>YouTube Live link<input name="video" type="url" placeholder="https://www.youtube.com/watch?v=…"></label></details><button class="primary wide">Start match</button></form>${library()}`;
  const form=document.querySelector('#setup');
  if(previous){
   previous.teams.forEach((t,i)=>SideoutRoster.fillAssociations(form,i,t));
@@ -41,7 +41,7 @@ function setup(previous){
   }
   SideoutDrafts.save(form);
  }
- SideoutDrafts.restore(form);
+ SideoutDrafts.restore(form);SideoutUmpires.updatePicker(form.querySelector(".official-picker"));
 }
 
 function competitionMenu(m){
@@ -57,7 +57,9 @@ root.addEventListener('submit',e=>{
  if(teams.some(t=>!t.name||!t.players.length||t.players.length>12)){notice('Enter a team name and 1–12 players per side.');return;}
  const video=get('video');if(video&&!validVideo(video)){notice('Enter an HTTPS YouTube link.');return;}
  const rules={best:+get('best'),target:+get('target'),decider:+get('decider'),rotate:get('rotate')==='yes',first:+get('first')};
- if(createMatch(teams,rules,video,{venue:get('venue'),banner:get('banner')}))SideoutDrafts.drop('setup');
+ const umpire=SideoutUmpires.selection(e.target);
+ if(SideoutUmpires.conflict(teams,umpire))return;
+ if(createMatch(teams,rules,video,{umpire,venue:get('venue'),banner:get('banner')}))SideoutDrafts.drop('setup');
 });
 
 function createMatch(teams,rules,video='',context={}){
@@ -98,6 +100,8 @@ function match(m,viewer=false){
  if(!viewer){html+=`<div class="row">${m.events.length&&!window.SideoutTournament?.isMatchLocked(m)?btn('Undo last action','undo'):''}${!r.finished?`<label>Server <select id="server">${(r.lineups?.[r.serve]||m.teams[r.serve].players.map((_,i)=>i)).map(i=>`<option value="${i}" ${i===r.order[r.serve]?'selected':''}>${esc(m.teams[r.serve].players[i])}</option>`).join('')}</select></label>`:''}</div>`;}
  html+=`<section class="card"><div class="row"><h2>Scorecard</h2><span class="tag">${m.rules.rotate?'Rotation on':'Fixed positions'}</span></div>${r.sets.map((pts,i)=>`<div class="log">Set ${i+1} · ${pts.join(' – ')}</div>`).join('')||'<p class="sub">Completed sets appear here.</p>'}<div class="scroll"><table><thead><tr><th>Player</th><th>Pts</th><th>Attack</th><th>Block</th><th>Ace</th><th>Error</th></tr></thead><tbody>${m.teams.map((t,i)=>`<tr><th colspan="6">${names[i]}</th></tr>`+t.players.map((p,j)=>{const s=r.stats[i][j];return `<tr><td>${esc(p)}</td><td><b>${s.Attack+s.Block+s.Ace}</b></td>${[s.Attack,s.Block,s.Ace,s.Error].map(v=>`<td>${v}</td>`).join('')}</tr>`;}).join('')).join('')}</tbody></table></div></section>`;
  html+=window.SideoutCourt?.report(m,r)||'';
+ if(!viewer&&(!r.finished||m.umpire))html+=SideoutUmpires.picker(m.umpire,r.finished,true);
+ if(!viewer&&r.finished&&m.umpire&&SideoutAccount.session())html+='<button type="button" data-official="jump" data-link="'+esc(JSON.parse(localStorage.getItem('sideout.live-links.v1')||'{}')[m.id]?.id||'')+'">My umpire ratings</button>';
  if(!viewer)html+=window.SideoutLive?.controls(m)||'';
  if(m.video&&validVideo(m.video))html+=`<a class="link" href="${esc(m.video)}" target="_blank" rel="noopener">Watch live on YouTube ↗</a>`;
  if(!viewer){html+=`<details><summary>${(onPhone||location.port!=='8787') ? 'Live video' : 'Share match &amp; live video'}</summary>${(onPhone||location.port!=='8787') ? '' : `<label>Spectator link<input readonly value="${esc(watchURL(m))}" onclick="this.select()"></label><span class="tag" id="sync"></span>` }<label>YouTube Live link<input type="url" id="video" value="${esc(m.video)}"></label>${btn('Save video link','video')}</details><div class="row">${btn('New match','new')}${btn('Delete match','remove','danger')}</div>${competitionMenu(m)}${library()}`;}
@@ -162,7 +166,7 @@ function shareResult(){
 async function sync(){
  const m=current();if(m&&!view)window.SideoutLive?.update(m);
  if(onPhone||location.port!=='8787'||!m||syncing||view)return;syncing=true;
- const rev=m.rev,{secret,creator,...data}=m;data.teams=m.teams.map(({name,players})=>({name,players}));
+ const rev=m.rev,{secret,creator,umpire,...data}=m;data.teams=m.teams.map(({name,players})=>({name,players}));
  try{const res=await fetch('/api/'+m.id,{method:'PUT',headers:{'Content-Type':'application/json','X-Match-Key':secret},body:JSON.stringify(data)});published=res.ok&&id===m.id&&m.rev===rev;if(res.status===409)notice('A newer score exists. Use the original scoring phone.');}catch{published=false;}finally{syncing=false;syncStatus();}
 }
 async function watch(){try{const res=await fetch('/api/'+encodeURIComponent(view),{cache:'no-store'});if(!res.ok)throw Error();const data=await res.json();if(latest!==data.rev){match(data,true);latest=data.rev;}document.querySelector('#notice').textContent='';}catch{document.querySelector('#notice').textContent=latest?'Disconnected · showing last received score':'Waiting for the scorer to share this match…';}}

@@ -42,6 +42,7 @@ function clean(input,owner){
   const teams=list(m.teams,2).map(team);
   check(teams.length===2&&teams.every(t=>t.players.length));
   const out={id:id(m.id),teams,rev:1,video:'',venue:text(m.venue||'',150),rules:rules(m.rules,teams)};
+  if(m.umpire)out.umpire={id:id(m.umpire.id),name:text(m.umpire.name,100),handle:text(m.umpire.handle,80)};
   if(m.tournamentId){
    const t=tournaments.find(t=>t.id===m.tournamentId);
    check(t&&teams.every(team=>t.teams.some(x=>x.name===team.name&&x.players.length===team.players.length)));

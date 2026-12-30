@@ -1,6 +1,18 @@
 # Sideout · Player profiles and recovery
 
-## Updating from the December 29 build
+## Umpires in version 0.7
+
+Run the 0.7 updater from a clean checkout of `a5f1720`. Use `--check` to test a preview, no flag to commit locally or `--publish` to also migrate D1, deploy the web app and Worker, then push main for the Android build. Sign in to Cloudflare before publishing.
+
+1. Under **Me → Umpiring**, register with your existing account. You can keep playing in other matches. Pause the listing to stop new invitations without losing your history.
+2. Use **Umpire → Find umpire** in quick match setup, tournament toss and lineups, or the match desk. One person per match. Check their @handle. You can replace or remove them before the final. An umpire cannot also occupy a linked player slot in that match.
+3. **Share score online** to send the invitation. You can also enable tournament sharing for all fixtures. Selection stays local until the score is published. Umpires open **Me → Umpiring** and accept or decline. Use Refresh to check for updates. Only accepted, normally completed matches add to the record. Walkovers and abandoned matches do not count.
+4. After the final, confirmed players who played a rally can rate in **Me → Rate umpires** or from the shared match. Ratings are optional whole numbers from 1 to 10. Revisions replace your previous rating. Remove rating withdraws it. Closing a completed match retains the umpire record and existing participants' rating access. Re-sharing the same scorecard does not create another duty.
+5. Umpires can open **My umpire record** for assignments and results. The active directory shows match counts, rating averages and vote counts. This is self-registration. Sideout does not certify officials.
+
+Run `node tests/umpires.mjs` and, with Playwright installed, `CHROME=/path/to/chromium node tests/umpire-flow.cjs` on a free port 8791.
+
+## Previous release · version 0.6
 
 Run the 0.6 updater in a clean checkout of commit `6242a52` with Node 24.2 or later. The default runs checks and makes a local commit. Use `--check` to preview and test the patch, or `--publish` on main to also apply the additive D1 migration, deploy the Worker and web assets, then push main for the APK build. Use an authenticated Wrangler session. This release does not change WhatsApp secrets. Refresh the web app and update the APK with the same signing key as before.
 

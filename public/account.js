@@ -107,10 +107,11 @@
   const p=card(), a=session(); if(!p){start();return;} page='me';
   const s=window.SideoutMyStats?.() || {matches:0,points:0,sets:0};
   root.innerHTML='<section class="player-top"><div class="avatar-large">'+(SideoutMedia.safe(p.photo)?'<img class="portrait" alt="Profile" src="'+esc(p.photo)+'">':esc(p.name[0].toUpperCase()))+'</div><div><h1>'+esc(p.name)+'</h1><p>'+esc(p.position||'Volleyball player')+' &middot; '+(a?'@'+esc(a.handle):'On this device')+'</p></div></section><div class="stats-strip">'+[['Matches',s.matches],['Points',s.points],['Sets',s.sets]].map(([l,n])=>'<div><b>'+n+'</b><span>'+l+'</span></div>').join('')+'</div><section class="card"><h2>Player details</h2><form id="edit-card">'+SideoutMedia.picker('photo',p.photo)+'<label>Name<input name="name" required maxlength="60" value="'+esc(p.name)+'"></label><label>Playing position<select name="position"><option value="">Choose later</option>'+choice(p.position)+'</select></label>'+errorSlot+'<button>Save changes</button></form></section><div class="action-list"><button data-ui="directory">Player stats &amp; comparisons</button><button data-ui="export">Export match results</button>'+(a?'<button data-entry="logout">Sign out</button><button data-entry="delete">Delete online profile</button>':host()?'<button data-ui="connect">Connect an account</button>':'')+'</div>';scrollTo(0,0);
+  if(!a&&host())root.querySelector('.stats-strip').insertAdjacentHTML('afterend','<button type="button" class="wide" data-ui="connect">Sign in to register or rate an umpire</button>');
   if(a){
    const stats=root.querySelector('.stats-strip'),note=document.createElement('p');
    note.className='tag';note.textContent='Checking confirmed matches…';stats.after(note);
-   const updateCareer=SideoutPlayers.me(note,a.id);
+   const updateCareer=SideoutPlayers.me(note,a.id);SideoutUmpires.me(note);
    const api=window.SideoutSocial.privateRequest;
    const load=async()=>{
     if(!stats.isConnected||a.id!==session()?.id)return;
@@ -191,7 +192,7 @@
   if(a==='wa'){whatsapp(button);return;}
   if(a==='retry'){start();return;}
   if(a==='device'){draft={};profile('device');return;}
-  if(!['logout','delete'].includes(a)||!session()||!confirm(a==='delete'?'Permanently delete your online profile, saved finals, backup and follows?':'Sign out on this device?'))return;
+  if(!['logout','delete'].includes(a)||!session()||!confirm(a==='delete'?'Permanently delete your online profile, saved finals, backup, umpiring records, ratings and follows?':'Sign out on this device?'))return;
   try{
    if(a==='logout')await request('logout',{},session().token);
    else {const res=await fetch(host()+'/api/social/delete',{method:'POST',headers:{Authorization:'Bearer '+session().token,'Content-Type':'application/json'},body:'{}'});if(!res.ok)throw Error('Could not delete the profile.');}

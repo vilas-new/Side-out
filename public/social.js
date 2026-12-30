@@ -36,13 +36,19 @@ async function refresh(){
   }
   for(const m of s.matches){
    const name=m.teams.join(' vs '),t=m.tournament;
-   html+=`<section class="card">${SideoutMedia.show(m,true)}<small>${m.final?'FINAL':'LIVE · SET '+m.set}</small><h2>${esc(name)}</h2><div class="mini-score">${m.points.join(' – ')}</div><p>Sets ${m.wins.join(' – ')} · Updated ${esc(new Date(m.changed).toLocaleTimeString())}</p>${t?`<p>${button(t.name,'tournament',`data-target="${t.id}"`)} ${followButton(s,'tournament',t.id)}</p>`:''}<div class="row">${followButton(s,'match',m.id)} ${selected?'':button('View score','match',`data-target="${m.id}"`)}${m.video&&validVideo(m.video)?`<a class="link" target="_blank" rel="noopener" href="${esc(m.video)}">Watch live</a>`:''}</div>${selected&&s.me?`<p>Check in to link your stats and show this match in your player network. If the scorer picked your account, your slot confirms automatically. Otherwise ask them to confirm. Final stats stay in Me after sharing ends.</p><div class="row">${button('I’m playing','join')}${button('Remove my check-in','leave')}</div>`:''}</section>`;
+   html+=`<section class="card">${SideoutMedia.show(m,true)}<small>${m.final?'FINAL':'LIVE · SET '+m.set}</small><h2>${esc(name)}</h2><div class="mini-score">${m.points.join(' – ')}</div><p>Sets ${m.wins.join(' – ')} · Updated ${esc(new Date(m.changed).toLocaleTimeString())}</p>${t?`<p>${button(t.name,'tournament',`data-target="${t.id}"`)} ${followButton(s,'tournament',t.id)}</p>`:''}<div class="row">${followButton(s,'match',m.id)} ${selected?'':button('View score','match',`data-target="${m.id}"`)}${m.video&&validVideo(m.video)?`<a class="link" target="_blank" rel="noopener" href="${esc(m.video)}">Watch live</a>`:''}</div>${selected&&s.me?`<div data-shared-umpire></div><p>Check in to link your stats and show this match in your player network. If the scorer picked your account, your slot confirms automatically. Otherwise ask them to confirm. Final stats stay in Me after sharing ends.</p><div class="row">${button('I’m playing','join')}${button('Remove my check-in','leave')}</div>`:''}</section>`;
   }
   if(!s.matches.length&&!s.draws?.length)html+=`<p class="card">${mode==='feed'?'Follow players, matches or tournaments in Discover. Matches with confirmed players in your network appear here.':'No published matches here yet.'}</p>`;
  }
+ if(mode!=='players'&&out.sideoutRendered===html){
+  const u=out.querySelector('[data-shared-umpire]');if(u)SideoutUmpires.shared(selected,u);
+  return;
+ }
  if(out.innerHTML!==html){
+  if(mode!=='players')out.sideoutRendered=html;
   const scroll=[...out.querySelectorAll('.draw-grid,.scroll')].map(el=>el.scrollLeft);
   out.innerHTML=html;
+  const u=out.querySelector('[data-shared-umpire]');if(u)SideoutUmpires.shared(selected,u);
   out.querySelectorAll('.draw-grid,.scroll').forEach((el,i)=>el.scrollLeft=scroll[i]||0);
  }
  }catch(e){if(serial===generation&&page==='social'){if(!out.children.length)out.textContent='Live scores are temporarily unavailable. Try again when connected.';else notice('Live updates paused. Reconnecting…');}}

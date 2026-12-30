@@ -36,7 +36,10 @@ function validate(x,player){
         if(scorer?.id!==id&&scorer?.slot!==+slot)invited[id]=+slot;
     }
     const source=typeof x.source==='string'&&/^[a-f0-9]{32}$/.test(x.source)?x.source:null;
-    return {source,invited,scorer,slots,venue:typeof x.venue==="string"?x.venue.trim().slice(0,140):"",banner:x.banner===true,tournament,video,rev:x.rev,teams:x.teams,points:x.points,wins:x.wins,final:x.final,set:x.set};
+    const umpire=typeof x.umpire==='string'&&/^[a-f0-9]{32}$/.test(x.umpire)&&
+        !Object.hasOwn(invited,x.umpire)&&scorer?.id!==x.umpire?x.umpire:null;
+    const playedFinal=x.final&&x.endedEarly!==true&&[0,1].includes(x.winner)&&x.wins[x.winner]>x.wins[1-x.winner];
+    return {source,invited,scorer,slots,playedFinal,...(Object.hasOwn(x,'umpire')?{umpire}:{}),venue:typeof x.venue==="string"?x.venue.trim().slice(0,140):"",banner:x.banner===true,tournament,video,rev:x.rev,teams:x.teams,points:x.points,wins:x.wins,final:x.final,set:x.set};
 }
 const escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function page(s,at,id){

@@ -51,7 +51,7 @@ async function online(out,id){
   if(!body.isConnected||owner!==session()?.id)return;
   body.innerHTML='<div class="player-top">'+(p.photo?'<img class="portrait" alt="" src="'+esc(SideoutAccount.host())+'/api/photo/player/'+esc(p.id)+'">':'')+
    '<div><h2>'+esc(p.name)+'</h2><small>@'+esc(p.handle)+' · '+esc(p.position||'Volleyball player')+'</small></div></div>'+
-   (p.total?'<div id="career-numbers">'+table([p])+recent(p)+'</div><button type="button" data-vs-me>Compare with me</button> <button type="button" data-vs-other>Compare another player</button><div id="opponent"></div>':'<p>This player keeps their career stats private.</p>');
+   SideoutUmpires.card(p.umpire)+(p.total?'<div id="career-numbers">'+table([p])+recent(p)+'</div><button type="button" data-vs-me>Compare with me</button> <button type="button" data-vs-other>Compare another player</button><div id="opponent"></div>':'<p>This player keeps their career stats private.</p>');
   if(!p.total)return;
   const other=body.querySelector('#opponent');
   async function compare(q){

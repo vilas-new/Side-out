@@ -220,7 +220,7 @@ const SideoutTournament = (() => {
       '<label>Winner chooses<select name="choice"><option value="serve">Serve</option><option value="receive">Receive</option></select></label></section>'+
       teams.map((team,side)=>'<section class="card"><h2>'+esc(team.name)+'</h2><p>Starting players in serving order. Everyone else starts on the bench.</p>'+
         team.players.slice(0,6).map((_,i)=>'<label>Position '+(i+1)+'<select data-starter="'+side+'">'+options(team.players.map((p,j)=>[j,(j+1)+' · '+p]),i)+'</select></label>').join('')+'</section>').join('')+
-      '<button class="primary wide">Start match</button></form>';
+      SideoutUmpires.picker(null)+'<button class="primary wide">Start match</button></form>';
     scrollTo(0,0);
   }
   function launch(form){
@@ -230,8 +230,10 @@ const SideoutTournament = (() => {
     const starters=[0,1].map(side=>[...form.querySelectorAll('[data-starter="'+side+'"]')].map(el=>+el.value));
     if(starters.some(list=>new Set(list).size!==list.length))return notice('Choose each starting player only once.');
     const toss=+form.elements.toss.value,choice=form.elements.choice.value;
-    createMatch(f.sides.map(i=>t.teams[i]),{...t.rules,first:choice==='serve'?toss:1-toss,starters},'',
-      {tournamentId:t.id,fixtureId:fid,toss:{winner:toss,choice},venue:[t.venue,t.locations?.[fid]?.court].filter(Boolean).join(' · ')});
+    const umpire=SideoutUmpires.selection(form),rosters=f.sides.map(i=>t.teams[i]);
+    if(SideoutUmpires.conflict(rosters,umpire))return;
+    createMatch(rosters,{...t.rules,first:choice==='serve'?toss:1-toss,starters},'',
+      {umpire,tournamentId:t.id,fixtureId:fid,toss:{winner:toss,choice},venue:[t.venue,t.locations?.[fid]?.court].filter(Boolean).join(' · ')});
   }
   function linkControl(t){
     const me=window.SideoutRosterIdentity?.();if(!me)return '';
@@ -291,7 +293,7 @@ const SideoutTournament = (() => {
       const itinerary= [plan.court,(plan.time||'').replace('T',' ')].filter(Boolean).join(' · ');
       const location='<details data-fixture="'+f.id+'"><summary>'+esc(itinerary||'Court and start time')+'</summary><label>Court<input name="court" maxlength="45" value="'+esc(plan.court||'')+'"></label><label>Local start time<input name="time" type="datetime-local" value="'+esc(plan.time||'')+'"></label>'+button('Save schedule','schedule')+'</details>';
       return '<div class="log"><span class="tag">'+esc(f.label)+'</span><div class="row"><strong>'+f.sides.map(i=>esc(t.teams[i].name)).join(' vs ')+'</strong>'+
-        (owner?button(r?.finished?'Final · '+r.wins.join('–'):r?'Resume':'Score match','fixture',f.id):esc(r?.finished?r.wins.join('–'):r?'Live':'Scheduled'))+'</div>'+(r||!owner?'<p>'+esc(itinerary)+'</p>':location)+'</div>';
+        (owner?button(r?.finished?'Final · '+r.wins.join('–'):r?'Resume':'Score match','fixture',f.id):esc(r?.finished?r.wins.join('–'):r?'Live':'Scheduled'))+'</div>'+(c.matches.get(f.id)?.umpire?'<p class="tag">Umpire selection · @'+esc(c.matches.get(f.id).umpire.handle)+'</p>':'')+(r||!owner?'<p>'+esc(itinerary)+'</p>':location)+'</div>';
     }).join('')+'</section><details><summary>Player leaderboard</summary><label>Rank completed matches by<select id="rank-players"><option value="2">Points</option><option value="3">Attacks</option><option value="4">Blocks</option><option value="5">Aces</option></select></label><div class="scroll"><table><tr><th>Player</th><th>Team</th><th>Pts</th><th>Attack</th><th>Block</th><th>Ace</th><th>Error</th></tr>'+
       leaderboard(t,c).map(s=>'<tr><td>'+esc(s.name)+'</td><td>'+esc(s.team)+'</td><td>'+s.points+'</td><td>'+s.Attack+'</td><td>'+s.Block+'</td><td>'+s.Ace+'</td><td>'+s.Error+'</td></tr>').join('')+'</table></div></details>';
   }

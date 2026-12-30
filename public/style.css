@@ -139,3 +139,14 @@ button.player-name{text-align:left;flex:1 1 110px;white-space:normal}
 .roster-search button,#opponent button{margin-top:6px;overflow-wrap:anywhere;white-space:normal}
 #career h2,#career small,[data-metrics],#backup{overflow-wrap:anywhere}
 #backup button{margin:4px 0}
+
+.official-picker summary,.official-info,.officials .log,.umpire-result{white-space:normal;overflow-wrap:anywhere}
+.official-info{background:#17263b;color:var(--accent);padding:12px;border-radius:12px}
+.official-picker button,.officials button{margin:4px 3px 4px 0}
+.officials h2{margin:0}
+.officials .log{padding:14px 0}
+.officials .tag{margin:6px 0 10px}
+.officials [data-official-error]:empty{display:none}
+.umpire-result{text-align:left}
+.umpire-result small{display:block;color:var(--muted);padding-top:3px}
+[data-official-search]>[role=status]{max-height:285px;overflow:auto}

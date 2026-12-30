@@ -1,3 +1,4 @@
+import {umpires} from './umpires.mjs';
 import {career,scores} from './career.mjs';
 import {backup} from './backup.mjs';
 import {cleanDraw} from './draw.mjs';
@@ -12,19 +13,21 @@ const feedSQL=`SELECT DISTINCT l.id,l.snapshot,l.changed FROM live_match l WHERE
  ((f.user=?1 AND f.target=a.player_id) OR (f.target=?1 AND f.user=a.player_id)))))) ORDER BY json_extract(l.snapshot,'$.final'),l.changed DESC LIMIT 60`;
 export async function social(req,env){
  const url=new URL(req.url),action=url.pathname.slice('/api/social/'.length),db=env.DB;
- const headers={'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'};
+ const headers={'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type,X-Scorer-Key'};
  const reply=(value,status=200)=>new Response(value===null?null:JSON.stringify(value),{status,headers});
  if(req.method==='OPTIONS')return reply(null,204);
  const auth=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.get('Authorization')||'');
  const credential=auth?await digest(auth[1]):null;
  const person=auth?await authenticatedPlayer(db,auth[1]):null;
  const query=(sql,...v)=>db.prepare(sql).bind(...v);
+ if(action==='umpires')return umpires(req,url,query,reply,person);
  if(action==='backup')return person?backup(req,person.id,query,reply):reply({error:'Sign in first.'},401);
  if(req.method==='GET'){
   if(action==='career'){
    if(!person)return reply({error:'Sign in first.'},401);
    const id=url.searchParams.get('player')||person.id;
    const data=idOK(id)&&await career(query,id,person.id);
+    if(data)data.umpire=await query('SELECT matches,votes,average FROM umpire_summary WHERE id=? AND active=1',id).first();
    return data?reply(data):reply({error:'Player unavailable.'},404);
   }
   if(action==='me')return person?reply(person):reply({error:'Sign in with your profile key.'},401);
@@ -64,7 +67,7 @@ export async function social(req,env){
     draws=list.results;
    }
    return reply({me:person||null,players,follows,draws,matches:rows.results.map(r=>{
-    const {source,invited,scorer,slots,...score}=JSON.parse(r.snapshot);
+    const {source,invited,scorer,slots,umpire,playedFinal,...score}=JSON.parse(r.snapshot);
     return {id:r.id,changed:r.changed,...score};
    })});
   }
@@ -77,6 +80,8 @@ export async function social(req,env){
   if(!credential||!idOK(data.match)||!idOK(data.player))return reply({error:'Invalid approval.'},400);
   const row=await query('SELECT snapshot FROM live_match WHERE id=? AND owner=? AND closed=0',data.match,credential).first();
   if(!row)return reply({error:'Scorer access required.'},403);
+  if(data.approved===true&&await query("SELECT 1 FROM umpire_duty WHERE link=? AND official=? AND state!='declined'",data.match,data.player).first())
+   return reply({error:'The assigned umpire cannot play in this match.'},409);
   const {slots,scorer,invited={}}=JSON.parse(row.snapshot);
   if(data.approved===true&&Object.entries(invited).some(([id,slot])=>(id===data.player)!==(slot===data.slot)))
     return reply({error:'Slot reserved for another registered player.'},409);
@@ -129,6 +134,8 @@ export async function social(req,env){
  if(action==='delete'){await query('DELETE FROM player WHERE id=?',person.id).run();return reply({deleted:true});}
  if(action==='playing'&&idOK(data.match)){
   if(!data.on){await query('DELETE FROM appearances WHERE match_id=? AND player_id=?',data.match,person.id).run();return reply({saved:true});}
+  if(await query("SELECT 1 FROM umpire_duty WHERE link=? AND official=? AND state!='declined'",data.match,person.id).first())
+   return reply({error:'You are assigned to umpire this match.'},409);
   if(!await query('SELECT id FROM live_match WHERE id=? AND closed=0',data.match).first())return reply({error:'Match unavailable.'},404);
   await query('INSERT OR IGNORE INTO appearances(match_id,player_id) SELECT id,? FROM live_match WHERE id=? AND closed=0',person.id,data.match).run();
   // The scorer selected this exact account and the player just opted in.
